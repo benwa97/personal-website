@@ -29,6 +29,9 @@ const state = {
   range: "30",
   data: {}, // dam key -> array of row objects
   river: [], // once-a-day Wisconsin River flow at Merrill vs. WVIC's target
+  weather: [], // once-a-day average air temperature at Rice
+  forecast: [], // the same for today onward, plus wind
+  snow: [], // once-a-day snow measured at Rice
   daily: {}, // dam key -> array of once-a-day records
   lastSynced: {}, // dam key -> Date | null (when we last successfully reached WVIC)
 };
@@ -114,6 +117,33 @@ async function loadRiver() {
     .sort((a, b) => a.date - b.date);
 }
 
+const FORECAST_USABLE_MS = DAY_MS; // don't show a forecast older than this
+
+async function loadWeather() {
+  const raw = await fetchReservoirData("weather");
+  const parse = (rows) =>
+    (rows || [])
+      .map((r) => ({
+        date: parseSiteDay(r.date),
+        temp: toNumber(r.avg_temp_f),
+        wind: toNumber(r.wind_max_mph),
+        gust: toNumber(r.wind_gust_mph),
+        windFrom: toNumber(r.wind_from_deg),
+      }))
+      .filter((r) => r.date !== null && r.temp !== null)
+      .sort((a, b) => a.date - b.date);
+  const isFresh = Date.now() - Date.parse(raw.last_synced) < FORECAST_USABLE_MS;
+  return { weather: parse(raw.daily), forecast: isFresh ? parse(raw.forecast) : [] };
+}
+
+async function loadSnow() {
+  const raw = await fetchReservoirData("snow");
+  return (raw.daily || [])
+    .map((r) => ({ date: parseSiteDay(r.date), snowfall: toNumber(r.snowfall_in), depth: toNumber(r.depth_in) }))
+    .filter((r) => r.date !== null)
+    .sort((a, b) => a.date - b.date);
+}
+
 async function loadDam(key) {
   const raw = await fetchReservoirData(key);
 
@@ -145,13 +175,25 @@ async function loadDam(key) {
 }
 
 async function loadAll() {
-  // Background detail, so the page doesn't wait for it.
+  // Background details, so the page doesn't wait for them.
   loadRiver()
     .then((rows) => {
       state.river = rows;
       renderRiver();
     })
     .catch((err) => console.error("[reservoir-gauge] failed to load river flow:", err));
+  loadWeather()
+    .then((loaded) => {
+      Object.assign(state, loaded);
+      renderConditions();
+    })
+    .catch((err) => console.error("[reservoir-gauge] failed to load weather:", err));
+  loadSnow()
+    .then((rows) => {
+      state.snow = rows;
+      renderConditions();
+    })
+    .catch((err) => console.error("[reservoir-gauge] failed to load snow:", err));
 
   const results = await Promise.allSettled(
     Object.keys(SOURCES).map((k) => loadDam(k))
@@ -937,6 +979,7 @@ function renderAll() {
   renderRowFacts(state.activeDam);
   renderFlowBalance(state.activeDam);
   renderRiver();
+  renderConditions();
   renderCharts(state.activeDam);
   renderTable(state.activeDam);
 }
@@ -1055,6 +1098,241 @@ function renderRiverChart(rows) {
   });
 }
 
+// ---------------------------------------------------------------
+// Seasonal conditions -- each row shows only when it has something to say,
+// and each section only when it has a row to show.
+// ---------------------------------------------------------------
+
+const isWinter = (now) => now.getMonth() >= 10 || now.getMonth() <= 3; // Nov-Apr
+const isSummer = (now) => !isWinter(now); // May-Oct
+
+function renderConditions() {
+  const now = new Date(centralNow());
+  const sections = {
+    "winter-section": { "ice-row": renderIce(now), "snow-row": renderSnow(now) },
+    "summer-section": { "water-row": renderWaterTemp(now), "wind-row": renderWind(now) },
+  };
+  for (const [sectionId, rows] of Object.entries(sections)) {
+    for (const [rowId, isShown] of Object.entries(rows)) document.getElementById(rowId).hidden = !isShown;
+    document.getElementById(sectionId).hidden = !Object.values(rows).some(Boolean);
+  }
+}
+
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const calendarDaysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY_MS);
+
+// The forecast for today and the 6 days after, or null if any are missing.
+function weekAhead(forecast, now) {
+  const week = forecast.filter((r) => calendarDaysBetween(now, r.date) >= 0 && calendarDaysBetween(now, r.date) < 7);
+  return week.length === 7 ? week : null;
+}
+
+// ---------------------------------------------------------------
+// Freezing trend -- is the weather building or melting ice? Deliberately
+// never a thickness: weather alone can't say whether ice is safe.
+// ---------------------------------------------------------------
+
+const FREEZING_F = 32;
+const ICE_TREND_DAYS = 7;
+// Within this many degrees of freezing, ice neither builds nor melts much.
+const ICE_TREND_MARGIN_F = 3;
+const WEATHER_STALE_AFTER_DAYS = 3;
+
+const isWeatherStale = (latest, now) => now - latest.date > (WEATHER_STALE_AFTER_DAYS + 1) * DAY_MS;
+
+function iceWeather(week) {
+  const avgTemp = week.reduce((sum, r) => sum + r.temp, 0) / week.length;
+  let trend = "holding";
+  if (avgTemp <= FREEZING_F - ICE_TREND_MARGIN_F) trend = "building";
+  else if (avgTemp >= FREEZING_F + ICE_TREND_MARGIN_F) trend = "melting";
+  return { avgTemp, trend };
+}
+
+// Null outside November-April, or without a full week of temperatures.
+function computeIceTrend(weather, now) {
+  const latest = weather[weather.length - 1];
+  if (!isWinter(now) || !latest) return null;
+  const week = weather.filter((r) => latest.date - r.date < (ICE_TREND_DAYS - 0.5) * DAY_MS);
+  if (week.length < ICE_TREND_DAYS) return null;
+
+  return { ...iceWeather(week), latest, isStale: isWeatherStale(latest, now) };
+}
+
+const ICE_TREND_TEXT = {
+  building: { fact: "Building ice", summary: "cold enough to build ice" },
+  holding: { fact: "Near freezing", summary: "close to freezing, so ice is unlikely to change much" },
+  melting: { fact: "Melting ice", summary: "warm enough to melt ice" },
+};
+
+function describeIceOutlook(week) {
+  if (!week) return "";
+  const { avgTemp, trend } = iceWeather(week);
+  const firstThaw = week.find((r) => r.temp > FREEZING_F);
+  let text = `The next 7 days look ${ICE_TREND_TEXT[trend].summary}, averaging ${Math.round(avgTemp)}\u00b0F.`;
+  if (trend !== "melting" && firstThaw) {
+    text += ` ${firstThaw.date.toLocaleString(undefined, { weekday: "long" })} may average above freezing.`;
+  }
+  return text;
+}
+
+function renderIce(now) {
+  const ice = computeIceTrend(state.weather, now);
+  if (!ice) return false;
+  const text = ICE_TREND_TEXT[ice.trend];
+  const through = ice.latest.date.toLocaleString(undefined, { month: "short", day: "numeric" });
+  document.getElementById("fact-ice").textContent = ice.isStale ? "No recent data" : text.fact;
+  document.getElementById("ice-summary").textContent =
+    `The ${ICE_TREND_DAYS} days through ${through} averaged ${Math.round(ice.avgTemp)}\u00b0F, ${text.summary}.`;
+  document.getElementById("ice-outlook").textContent = describeIceOutlook(weekAhead(state.forecast, now));
+  return true;
+}
+
+// ---------------------------------------------------------------
+// Recent snow -- measured, so days the observer missed are really missing
+// ---------------------------------------------------------------
+
+const SNOW_DAYS = 7;
+const SNOW_MIN_REPORTS = 5;
+const SNOW_STALE_AFTER_DAYS = 3;
+
+// Null outside November-April, or without enough recent reports.
+function computeSnow(rows, now) {
+  const reports = rows.filter((r) => r.snowfall !== null);
+  const latest = reports[reports.length - 1];
+  if (!isWinter(now) || !latest || calendarDaysBetween(latest.date, now) > SNOW_STALE_AFTER_DAYS) return null;
+  const week = reports.filter((r) => calendarDaysBetween(r.date, latest.date) < SNOW_DAYS);
+  if (week.length < SNOW_MIN_REPORTS) return null;
+  return {
+    total: week.reduce((sum, r) => sum + r.snowfall, 0),
+    isComplete: week.length === SNOW_DAYS,
+    depth: latest.depth,
+    latest,
+  };
+}
+
+function renderSnow(now) {
+  const snow = computeSnow(state.snow, now);
+  if (!snow) return false;
+  const inches = (n) => `${Number(n.toFixed(1))} ${Number(n.toFixed(1)) === 1 ? "inch" : "inches"}`;
+  const through = snow.latest.date.toLocaleString(undefined, { month: "short", day: "numeric" });
+  const hasSnow = snow.total >= 0.05;
+  const amount = hasSnow ? `${snow.isComplete ? "" : "At least "}${inches(snow.total)} of new snow` : "No new snow";
+  const depth = snow.depth === null ? "" : `, with ${snow.depth > 0 ? inches(snow.depth) : "none"} on the ground`;
+  document.getElementById("fact-snow").textContent = hasSnow ? `${inches(snow.total)} this week` : "None this week";
+  document.getElementById("snow-summary").textContent = `${amount} in the ${SNOW_DAYS} days through ${through}${depth}.`;
+  return true;
+}
+
+// ---------------------------------------------------------------
+// Water temperature -- surface estimate from recent air temperatures.
+//
+// Fitted to USGS daily readings from Lake Clara near Tomahawk (1982-86) and
+// Little Rock Lake near Woodruff (1984-86), May-October. On years left out
+// of the fit it was within 4 F on 86% of days. Trout Lake, large and deep,
+// ran about 3 F colder than this. Rice and Willow themselves have never been
+// checked: compare with real readings and adjust when there are some.
+// ---------------------------------------------------------------
+
+const WATER_TEMP_OFFSET_F = -1.66;
+const WATER_TEMP_SLOPE = 1.14;
+const WATER_TEMP_SMOOTHING_DAYS = 7; // recent days count most
+const WATER_TEMP_WINDOW_DAYS = 21;
+const WATER_TEMP_MIN_DAYS = 18; // allows for a few missing days
+const WATER_TEMP_MARGIN_F = 4;
+const WATER_TEMP_TREND_F = 2; // change over a week that counts as a trend
+const COLD_WATER_F = 60;
+
+function estimateWaterTemp(weather, endDate) {
+  let sum = 0;
+  let weights = 0;
+  let count = 0;
+  for (const { date, temp } of weather) {
+    const age = Math.round((endDate - date) / DAY_MS);
+    if (age < 0 || age >= WATER_TEMP_WINDOW_DAYS) continue;
+    const weight = Math.exp(-age / WATER_TEMP_SMOOTHING_DAYS);
+    sum += weight * temp;
+    weights += weight;
+    count++;
+  }
+  if (count < WATER_TEMP_MIN_DAYS) return null;
+  return WATER_TEMP_OFFSET_F + WATER_TEMP_SLOPE * (sum / weights);
+}
+
+const waterTrend = (change) =>
+  change >= WATER_TEMP_TREND_F ? "warming" : change <= -WATER_TEMP_TREND_F ? "cooling" : null;
+
+// Null outside May-October, or without enough temperatures.
+function computeWaterTemp(weather, now) {
+  const latest = weather[weather.length - 1];
+  if (!isSummer(now) || !latest) return null;
+  const temp = estimateWaterTemp(weather, latest.date);
+  if (temp === null) return null;
+
+  const weekAgo = estimateWaterTemp(weather, new Date(latest.date.getTime() - 7 * DAY_MS));
+  const change = weekAgo === null ? 0 : temp - weekAgo;
+  return {
+    temp,
+    low: Math.max(32, Math.round(temp - WATER_TEMP_MARGIN_F)),
+    high: Math.round(temp + WATER_TEMP_MARGIN_F),
+    trend: waterTrend(change),
+    isStale: isWeatherStale(latest, now),
+  };
+}
+
+function describeWaterOutlook(water, week) {
+  if (!week || water.isStale) return "";
+  const lastDay = week[week.length - 1].date;
+  const ahead = estimateWaterTemp([...state.weather.filter((r) => r.date < week[0].date), ...week], lastDay);
+  if (ahead === null) return "";
+  const trend = waterTrend(ahead - water.temp);
+  if (!trend) return "It will probably stay about the same over the next 7 days.";
+  const verb = trend === water.trend ? `keep ${trend}` : trend === "warming" ? "warm up" : "cool down";
+  return `It will probably ${verb} over the next 7 days.`;
+}
+
+function renderWaterTemp(now) {
+  const water = computeWaterTemp(state.weather, now);
+  if (!water) return false;
+  const range = `${water.low}\u2013${water.high}\u00b0F`;
+  document.getElementById("fact-water").textContent = water.isStale ? "No recent data" : `About ${range}`;
+  document.getElementById("water-summary").textContent = water.isStale
+    ? "No recent air temperatures to estimate from."
+    : `The surface is probably around ${range}${water.trend ? ` and ${water.trend}` : ""}.`;
+  document.getElementById("water-outlook").textContent = describeWaterOutlook(water, weekAhead(state.forecast, now));
+  document.getElementById("cold-water-note").hidden = water.isStale || water.low >= COLD_WATER_F;
+  return true;
+}
+
+// ---------------------------------------------------------------
+// Wind
+// ---------------------------------------------------------------
+
+const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+
+function describeWind({ wind, gust, windFrom }) {
+  const from = windFrom === null ? "" : ` from the ${COMPASS[Math.round(windFrom / 45) % 8]}`;
+  const gusts = gust === null ? "" : `, gusts to ${Math.round(gust)}`;
+  return `up to ${Math.round(wind)} mph${from}${gusts}`;
+}
+
+function renderWind(now) {
+  const day = (offset) => state.forecast.find((r) => calendarDaysBetween(now, r.date) === offset && r.wind !== null);
+  const today = day(0);
+  if (!isSummer(now) || !today) return false;
+  const tomorrow = day(1);
+  document.getElementById("fact-wind").textContent = `Up to ${Math.round(today.wind)} mph`;
+  document.getElementById("wind-summary").textContent =
+    `Today: ${describeWind(today)}.` + (tomorrow ? ` Tomorrow: ${describeWind(tomorrow)}.` : "");
+  return true;
+}
+
+function markNewSections() {
+  document.querySelectorAll("[data-new-until]").forEach((section) => {
+    const lastDay = parseSiteDay(section.dataset.newUntil);
+    section.classList.toggle("is-new", centralNow() < lastDay.getTime() + DAY_MS);
+  });
+}
+
 function wireRows() {
   document.querySelectorAll(".data-row").forEach((row) => {
     row.addEventListener("toggle", () => {
@@ -1101,6 +1379,7 @@ async function init() {
   wireRangeToggle();
   wirePhoneLayout();
   wireRows();
+  markNewSections();
   try {
     await loadAll();
     renderAll();

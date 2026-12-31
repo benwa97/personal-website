@@ -376,6 +376,34 @@ main {
 }
 
 .river-summary { margin-bottom: 12px; }
+.river-summary:empty { display: none; }
+.data-row[hidden] { display: none; }
+
+/* Marks a recently added section; is-new is set until data-new-until. */
+.new-badge { display: none; }
+.is-new .new-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #8A5521;
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+.is-new .data-row, .is-new .data-rows { border-color: var(--brass); }
+
+.safety-note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--rust);
+  background: rgba(161, 61, 46, 0.08);
+  font-size: 14px;
+  font-weight: 600;
+}
 
 .river-chart {
   position: relative;
@@ -613,6 +641,7 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
     border-radius: var(--radius);
     box-shadow: var(--shadow-plate);
   }
+  .season-section { margin-top: 24px; }
   .data-row { margin: 0; padding: 0 16px; background: none; border: none; border-radius: 0; box-shadow: none; }
   .data-row + .data-row { border-top: 1px solid var(--panel-line); }
   .data-row > summary { padding: 14px 0; white-space: nowrap; }

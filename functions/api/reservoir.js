@@ -15,11 +15,12 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
   const dam = url.searchParams.get("dam");
 
-  // "merrill" isn't a dam: it's the Wisconsin River flow WVIC manages the
-  // reservoirs toward, and only has daily records.
-  if (!dam || !["rice", "willow", "merrill"].includes(dam)) {
+  // Three of these aren't dams and only have daily records: "merrill" is the
+  // Wisconsin River flow WVIC manages the reservoirs toward, "weather" is air
+  // temperature (plus a forecast), and "snow" is measured at Rice Reservoir.
+  if (!dam || !["rice", "willow", "merrill", "weather", "snow"].includes(dam)) {
     return new Response(
-      JSON.stringify({ error: "Missing or invalid ?dam= parameter (expected 'rice', 'willow' or 'merrill')" }),
+      JSON.stringify({ error: "Missing or invalid ?dam= parameter (expected 'rice', 'willow', 'merrill', 'weather' or 'snow')" }),
       { status: 400, headers: { "content-type": "application/json" } }
     );
   }
@@ -31,16 +32,18 @@ export async function onRequestGet(context) {
     );
   }
 
-  const [readingsJson, lastSynced, dailyJson] = await Promise.all([
+  const [readingsJson, lastSynced, dailyJson, forecastJson] = await Promise.all([
     env.WVIC_DATA.get(`readings:${dam}`),
     env.WVIC_DATA.get(`last_synced:${dam}`),
     env.WVIC_DATA.get(`daily:${dam}`),
+    dam === "weather" ? env.WVIC_DATA.get("forecast:weather") : null,
   ]);
 
   const body = JSON.stringify({
     readings: readingsJson ? JSON.parse(readingsJson) : [],
     last_synced: lastSynced || null,
     daily: dailyJson ? JSON.parse(dailyJson) : [],
+    ...(forecastJson && { forecast: JSON.parse(forecastJson) }),
   });
 
   return new Response(body, {
