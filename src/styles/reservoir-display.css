@@ -78,6 +78,17 @@ header a {
   text-decoration: none;
 }
 header a:hover { color: var(--text); text-decoration: underline; }
+
+/* ?interact=false: no link, text selection, scrolling or pinch zoom. */
+.no-interact {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.no-interact body { pointer-events: none; }
+.no-interact header a { display: none; }
+
 .is-stale #as-of { color: var(--falling); }
 
 .level { display: flex; align-items: flex-end; gap: calc(2.5 * var(--u)); }

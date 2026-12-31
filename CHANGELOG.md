@@ -11,6 +11,7 @@ first. Covers the page (this repo) and the data collector
   visitor picks Light or Dark from the menu at the bottom of this page.
 - Big-number display of Rice at `/reservoir/display/`, for a tablet left running
   on a shelf. "Large view" and "Full details" links go between the two pages.
+  Add `?interact=false` to its address to ignore taps.
 - Link preview card for when the page is shared by text or on social media.
 - Logo in the phone header.
 

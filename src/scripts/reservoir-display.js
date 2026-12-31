@@ -3,6 +3,9 @@
 
    Rice at a glance for a tablet left running unattended: it keeps itself
    current, keeps the screen on, and says so when its numbers are old.
+
+   Add ?interact=false to the address to ignore taps, so nobody can
+   wander off the page by accident.
 ------------------------------------------------------------------- */
 
 import {
@@ -127,6 +130,11 @@ async function keepScreenOn() {
 function nudge() {
   const offset = () => `${Math.round(Math.random() * 16 - 8)}px`;
   document.getElementById("display").style.transform = `translate(${offset()}, ${offset()})`;
+}
+
+if (new URLSearchParams(location.search).get("interact") === "false") {
+  document.documentElement.classList.add("no-interact");
+  document.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
 refresh();
