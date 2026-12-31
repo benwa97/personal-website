@@ -2,8 +2,8 @@
 // src/pages/reservoir/display.astro
 //
 // Rice at a glance in very large type, for a tablet left running on a
-// shelf. Not linked from anywhere, and kept out of search results and the
-// sitemap (see astro.config.mjs). Logic is in src/scripts/reservoir-display.js.
+// shelf. Linked from the reservoir page, but kept out of search results and
+// the sitemap (see astro.config.mjs). Logic is in src/scripts/reservoir-display.js.
 
 import "../../styles/reservoir-display.css";
 
@@ -48,6 +48,7 @@ const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
     <header>
       <h1>Rice Reservoir</h1>
       <p id="as-of">Loading&hellip;</p>
+      <a href="/reservoir/">Full details &rsaquo;</a>
     </header>
 
     <section class="level" aria-label="Water level">

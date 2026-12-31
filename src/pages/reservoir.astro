@@ -89,7 +89,11 @@ const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
 
 <main id="main">
 
-  <p class="as-of wide-only">WVIC data as of <span id="as-of-time">&mdash;</span></p>
+  <!-- The large view only covers Rice, so its links hide on the Willow tab. -->
+  <div class="as-of-row wide-only">
+    <p class="as-of">WVIC data as of <span id="as-of-time">&mdash;</span></p>
+    <a class="display-link" href="/reservoir/display/">Large view &rsaquo;</a>
+  </div>
 
   <div class="level-alert" id="level-alert" role="alert" hidden>
     <span class="level-alert-icon" aria-hidden="true">&#9888;</span>
@@ -102,6 +106,7 @@ const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
         <p class="gauge-label"><span id="now-label">Water level now</span><span class="phone-only" id="now-time"></span></p>
         <p class="summary-value" id="now-value">&mdash;</p>
         <p class="summary-detail" id="now-detail">&nbsp;</p>
+        <a class="display-link phone-only" href="/reservoir/display/">Large view &rsaquo;</a>
       </div>
       <div>
         <p class="gauge-label">Trend</p>

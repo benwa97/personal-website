@@ -33,6 +33,7 @@ html, body {
 }
 
 header {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -41,6 +42,17 @@ header {
 }
 h1 { font-size: calc(3.6 * var(--u)); font-weight: 600; }
 #as-of { font-size: calc(2.4 * var(--u)); color: var(--soft); }
+/* Sits in the empty corner under the time, taking no room from the numbers. */
+header a {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  padding: 12px 0 12px 24px;
+  font-size: max(14px, calc(2 * var(--u)));
+  color: var(--soft);
+  text-decoration: none;
+}
+header a:hover { color: var(--text); text-decoration: underline; }
 .is-stale #as-of { color: var(--falling); }
 
 .level { display: flex; align-items: flex-end; gap: calc(2.5 * var(--u)); }

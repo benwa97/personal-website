@@ -179,6 +179,12 @@ main {
   padding: 32px 24px 60px;
 }
 
+/* Link to the large view of Rice */
+.as-of-row { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
+.display-link { font-size: 14px; font-weight: 600; color: var(--river); text-decoration: none; white-space: nowrap; }
+.display-link:hover { text-decoration: underline; }
+body:has(#tab-willow[aria-selected="true"]) .display-link { visibility: hidden; }
+
 /* ------------------------------------------------------------------
    Summary — the three things a visitor came for: the level now, which
    way it's heading, and where that leads. Everything below it on the
@@ -631,6 +637,8 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
   }
   .summary-value { font-size: 21px; }
   #now-value { font-size: 44px; }
+  .summary-answers > :first-child { position: relative; }
+  .summary-answers .display-link { position: absolute; right: 0; bottom: 12px; padding: 12px 0 0 16px; }
   .summary-detail { margin-top: 3px; font-size: 12.5px; }
   #now-detail { font-size: 14.5px; }
   .gauge-label { margin-bottom: 4px; font-family: var(--font-body); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
