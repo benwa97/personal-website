@@ -28,11 +28,13 @@ const state = {
   activeDam: "rice",
   range: "30",
   data: {}, // dam key -> array of row objects
+  river: [], // once-a-day Wisconsin River flow at Merrill vs. WVIC's target
   daily: {}, // dam key -> array of once-a-day records
   lastSynced: {}, // dam key -> Date | null (when we last successfully reached WVIC)
 };
 
 let summaryChart = null;
+let riverChart = null;
 let levelChart = null;
 let flowChart = null;
 
@@ -82,7 +84,7 @@ const centralNow = () => toCentral(new Date()).getTime();
 // Data loading
 // ---------------------------------------------------------------
 
-async function loadDam(key) {
+async function fetchReservoirData(key) {
   let res = await fetch(`/api/reservoir?dam=${key}`, { cache: "no-store" });
 
   // The real endpoint is a Cloudflare Pages Function (functions/api/reservoir.js),
@@ -95,7 +97,25 @@ async function loadDam(key) {
   }
 
   if (!res.ok) throw new Error(`Could not load data for ${key} (${res.status})`);
-  const raw = await res.json();
+  return res.json();
+}
+
+async function loadRiver() {
+  const raw = await fetchReservoirData("merrill");
+  return (raw.daily || [])
+    .map((r) => ({
+      date: parseSiteDay(r.date),
+      flow: toNumber(r.flow_cfs),
+      target: toNumber(r.target_cfs),
+      lower: toNumber(r.target_lower_cfs),
+      upper: toNumber(r.target_upper_cfs),
+    }))
+    .filter((r) => r.date !== null)
+    .sort((a, b) => a.date - b.date);
+}
+
+async function loadDam(key) {
+  const raw = await fetchReservoirData(key);
 
   const rows = (raw.readings || [])
     .map((r) => ({
@@ -125,6 +145,14 @@ async function loadDam(key) {
 }
 
 async function loadAll() {
+  // Background detail, so the page doesn't wait for it.
+  loadRiver()
+    .then((rows) => {
+      state.river = rows;
+      renderRiver();
+    })
+    .catch((err) => console.error("[reservoir-gauge] failed to load river flow:", err));
+
   const results = await Promise.allSettled(
     Object.keys(SOURCES).map((k) => loadDam(k))
   );
@@ -908,6 +936,7 @@ function renderAll() {
   renderGauges(state.activeDam);
   renderRowFacts(state.activeDam);
   renderFlowBalance(state.activeDam);
+  renderRiver();
   renderCharts(state.activeDam);
   renderTable(state.activeDam);
 }
@@ -927,18 +956,121 @@ function wireTabs() {
   });
 }
 
+// ---------------------------------------------------------------
+// River flow goal -- the same for every reservoir
+// ---------------------------------------------------------------
+
+const RIVER_HISTORY_DAYS = 30;
+const RIVER_STALE_AFTER_DAYS = 3;
+const fmtCfs = (n) => `${Math.round(n).toLocaleString("en-US")} cfs`;
+
+function renderRiver() {
+  const setText = (id, text) => { document.getElementById(id).textContent = text; };
+  const cutoff = centralNow() - RIVER_HISTORY_DAYS * DAY_MS;
+  const rows = state.river.filter((r) => r.date.getTime() >= cutoff);
+  const latest = rows.findLast((r) => r.flow !== null && r.target !== null && r.lower !== null && r.upper !== null);
+
+  if (!latest) {
+    setText("fact-river", "No recent data");
+    setText("river-summary", "No recent river flow data.");
+  } else {
+    const position = latest.flow > latest.upper ? "above" : latest.flow < latest.lower ? "below" : "within";
+    const isStale = centralNow() - latest.date.getTime() > (RIVER_STALE_AFTER_DAYS + 1) * DAY_MS;
+    const phrase = position === "within" ? "within WVIC's target range" : `${position} WVIC's target range`;
+    const day = latest.date.toLocaleString(undefined, { month: "short", day: "numeric" });
+    setText("fact-river", isStale ? "No recent data" : `${position[0].toUpperCase()}${position.slice(1)} target`);
+    setText(
+      "river-summary",
+      `The Wisconsin River at Merrill averaged ${fmtCfs(latest.flow)} as of ${day}, ${phrase} of ` +
+        `${Math.round(latest.lower).toLocaleString("en-US")}\u2013${fmtCfs(latest.upper)}.`
+    );
+  }
+  renderRiverChart(rows);
+}
+
+function renderRiverChart(rows) {
+  const canvas = document.getElementById("chart-river");
+  document.getElementById("river-chart-block").hidden = rows.length === 0;
+  if (riverChart) {
+    riverChart.destroy();
+    riverChart = null;
+  }
+  if (!canvas.closest("details").open || rows.length === 0) return; // drawn when its row opens
+
+  // WVIC sometimes skips the range for a day or two. While the target is
+  // unchanged, draw the last published range rather than a hole.
+  let last = null;
+  const drawn = rows.map((r) => {
+    if (r.lower !== null && r.upper !== null) last = r;
+    else if (last && last.target === r.target) return { ...r, lower: last.lower, upper: last.upper };
+    return r;
+  });
+  const line = (field) => drawn.map((r) => ({ x: r.date, y: r[field] }));
+  const brass = "#B5793C";
+  const tickColor = "#4C625F";
+  const font = { family: "'IBM Plex Mono', monospace", size: 10 };
+  const edge = { borderWidth: 0, pointRadius: 0, pointHitRadius: 0, backgroundColor: brass + "2E" };
+
+  riverChart = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: {
+      datasets: [
+        { label: "River flow", data: line("flow"), borderColor: "#2C6E7F", backgroundColor: "#2C6E7F", borderWidth: 2, pointRadius: 0, tension: 0.15 },
+        { label: "Target", data: line("target"), borderColor: brass, backgroundColor: brass, borderWidth: 1.5, borderDash: [6, 5], pointRadius: 0 },
+        { ...edge, label: "range", data: line("upper"), fill: false },
+        { ...edge, label: "range", data: line("lower"), fill: "-1" },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          titleFont: font,
+          bodyFont: font,
+          filter: (item) => item.dataset.label !== "range",
+          callbacks: {
+            title: (items) => (items.length ? fmtDay(new Date(items[0].parsed.x)) : ""),
+            label: (item) => `${item.dataset.label}: ${fmtCfs(item.parsed.y)}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          type: "time",
+          time: { unit: "week", displayFormats: { week: "MMM d" } },
+          grid: { color: "rgba(22,50,58,0.08)" },
+          ticks: { color: tickColor, font, maxRotation: 0, maxTicksLimit: phoneLayout.matches ? 3 : 11 },
+        },
+        y: {
+          beginAtZero: true,
+          grid: { color: "rgba(22,50,58,0.08)" },
+          ticks: { color: tickColor, font, maxTicksLimit: 6 },
+          title: { display: true, text: "cfs", color: tickColor, font },
+        },
+      },
+    },
+  });
+}
+
 function wireRows() {
   document.querySelectorAll(".data-row").forEach((row) => {
     row.addEventListener("toggle", () => {
       if (!row.open || !row.querySelector("canvas")) return;
       renderCharts(state.activeDam);
       renderNetFlowSparkline(state.activeDam);
+      renderRiver();
     });
   });
 }
 
 function wirePhoneLayout() {
-  phoneLayout.addEventListener("change", () => renderCharts(state.activeDam));
+  phoneLayout.addEventListener("change", () => {
+    renderCharts(state.activeDam);
+    renderRiver();
+  });
 }
 
 function wireRangeToggle() {

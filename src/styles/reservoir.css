@@ -375,6 +375,14 @@ main {
   color: var(--ink);
 }
 
+.river-summary { margin-bottom: 12px; }
+
+.river-chart {
+  position: relative;
+  height: 200px;
+  margin-bottom: 12px;
+}
+
 .balance-caveat {
   margin: 0;
   font-size: 12px;

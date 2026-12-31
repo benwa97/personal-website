@@ -15,9 +15,11 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
   const dam = url.searchParams.get("dam");
 
-  if (!dam || !["rice", "willow"].includes(dam)) {
+  // "merrill" isn't a dam: it's the Wisconsin River flow WVIC manages the
+  // reservoirs toward, and only has daily records.
+  if (!dam || !["rice", "willow", "merrill"].includes(dam)) {
     return new Response(
-      JSON.stringify({ error: "Missing or invalid ?dam= parameter (expected 'rice' or 'willow')" }),
+      JSON.stringify({ error: "Missing or invalid ?dam= parameter (expected 'rice', 'willow' or 'merrill')" }),
       { status: 400, headers: { "content-type": "application/json" } }
     );
   }

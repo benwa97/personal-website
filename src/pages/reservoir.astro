@@ -163,6 +163,26 @@ const today = new Date();
       </div>
     </details>
 
+    <details class="chart-panel data-row" open>
+      <summary>
+        <h2>River Flow Goal</h2>
+        <span class="row-fact" id="fact-river"></span>
+      </summary>
+      <p class="balance-summary river-summary" id="river-summary">&mdash;</p>
+      <div id="river-chart-block">
+        <div class="river-chart">
+          <canvas id="chart-river" role="img" aria-label="Wisconsin River flow at Merrill against WVIC's target"></canvas>
+        </div>
+        <p class="balance-caveat">
+          Solid line: daily river flow at Merrill. Dashed line: WVIC's target.
+          Shading: the target range. WVIC runs its reservoirs to keep the
+          Wisconsin River steady, so when the river is low it may need more
+          water from the lakes. Storage, ice, rain and dam safety matter too, so
+          this is background, not a forecast.
+        </p>
+      </div>
+    </details>
+
     <details class="table-panel data-row" open>
       <summary>
         <h2>Recent Readings</h2>
