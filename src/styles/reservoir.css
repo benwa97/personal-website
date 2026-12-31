@@ -557,8 +557,13 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
   .phone-only { display: revert; }
 
   /* Header: title and location on the left, Rice/Willow switch on the right.
-     The sync status only appears if something is wrong. */
+     The sync status only appears if something is wrong.
+     Sticky because Safari on iOS 26 ignores the theme-color tag and colors
+     the status bar to match a header pinned to the top of the screen. */
   .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
