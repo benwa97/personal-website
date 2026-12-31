@@ -117,6 +117,7 @@ header a:hover { color: var(--text); text-decoration: underline; }
 
 @media (orientation: portrait) {
   :root { --u: min(1.45vw, 0.0085 * var(--visible)); }
+  header { column-gap: calc(1.5 * var(--u)); }
   .level { flex-direction: column; align-items: flex-start; gap: calc(3 * var(--u)); }
   #level-unit { white-space: normal; }
 }

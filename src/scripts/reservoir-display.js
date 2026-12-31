@@ -45,7 +45,9 @@ function renderLevel() {
   }
 
   const { latest, level, isStale, trend, prediction } = summary;
-  setText("as-of", `${isStale ? "Last known level" : "As of"} ${fmtDateTime(latest.datetime)}`);
+  // iPhones write "Dec 31 at 12:00 AM", which is too wide to sit beside the title.
+  const time = fmtDateTime(latest.datetime).replace(" at ", ", ");
+  setText("as-of", `${isStale ? "Last known level" : "As of"} ${time}`);
   setText("level-value", fmt2(Math.abs(level)));
   setText("level-unit", `feet\n${relativeToFull(level)}`);
 
