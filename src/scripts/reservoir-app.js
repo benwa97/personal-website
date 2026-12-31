@@ -641,7 +641,12 @@ function renderGauges(key) {
   const age = Date.now() - syncedAt.getTime();
   if (age > SYNC_STALE_AFTER_MS) {
     dot.classList.add("is-stale");
-    label.textContent = `Last synced ${fmtDateTime(toCentral(syncedAt))} — may be stuck`;
+    const since = fmtDateTime(toCentral(syncedAt));
+    const text = (className, content) => Object.assign(document.createElement("span"), { className, textContent: content });
+    label.replaceChildren(
+      text("wide-only", `Last synced ${since} \u2014 may be stuck`),
+      text("phone-only", `No update since ${since}`) // short enough for one line
+    );
   } else {
     dot.classList.remove("is-stale");
     label.textContent = `Synced ${fmtDateTime(toCentral(syncedAt))}`;
