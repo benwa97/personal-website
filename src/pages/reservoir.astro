@@ -45,7 +45,7 @@ const today = new Date();
       <img class="brand-mark" src="/reservoir/favicon.svg" width="34" height="34" alt="">
 
       <div class="brand-text">
-        <p class="eyebrow">Rice &amp; Willow Reservoirs &middot; Tomahawk, WI</p>
+        <p class="eyebrow"><span class="wide-only">Rice &amp; Willow Reservoirs &middot; </span>Tomahawk, WI</p>
         <h1>Reservoir Gauge</h1>
       </div>
     </div>
@@ -67,7 +67,7 @@ const today = new Date();
 
 <main id="main">
 
-  <p class="as-of">WVIC data as of <span id="as-of-time">&mdash;</span> &middot; All times are Central time (CT)</p>
+  <p class="as-of">WVIC data as of <span id="as-of-time">&mdash;</span></p>
 
   <div class="level-alert" id="level-alert" role="alert" hidden>
     <span class="level-alert-icon" aria-hidden="true">&#9888;</span>
@@ -121,7 +121,7 @@ const today = new Date();
 
   <section class="balance-panel" id="flow-balance-panel" aria-label="Inflow and outflow over the past week">
     <div class="panel-heading">
-      <h2>Inflow &amp; Outflow <span class="panel-period" id="balance-period">Past 7 days</span></h2>
+      <h2>Inflow &amp; Outflow</h2>
     </div>
 
     <p class="balance-summary" id="balance-summary">&mdash;</p>
@@ -192,7 +192,7 @@ const today = new Date();
   <p>
     Source data collected periodically from
     <a href="https://www.wvic.com/Content/Data--Reports.cfm" target="_blank" rel="noopener">wvic.com</a>.
-    Data marked provisional, subject to revision.
+    Data marked provisional, subject to revision. All times are Central (CT).
   </p>
   <p class="disclaimer">
     This is an independent, unofficial dashboard and is not affiliated with,

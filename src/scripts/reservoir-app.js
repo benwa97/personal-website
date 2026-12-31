@@ -668,9 +668,9 @@ function renderNetFlowSparkline(key) {
 // Deliberately worded as "how has the past week gone", with rounded
 // averages, so it can't be mistaken for a live reading like Gate Flow.
 function describeBalance({ trend, pctDiff }) {
-  if (trend === "steady") return "About as much water came in as went out.";
+  if (trend === "steady") return "About as much water came in as went out";
   const amount = pctDiff === null ? "More water" : `About ${fmt0(Math.abs(pctDiff))}% more water`;
-  return trend === "rising" ? `${amount} came in than went out.` : `${amount} went out than came in.`;
+  return trend === "rising" ? `${amount} came in than went out` : `${amount} went out than came in`;
 }
 
 const fmtApproxCfs = (n) => `~${Math.round(n / 10) * 10} cfs`;
@@ -682,9 +682,8 @@ function renderFlowBalance(key) {
     document.getElementById(id).style.width = `${(Math.max(value, 0) / max) * 100}%`;
   };
   if (fb) {
-    setText("balance-summary", describeBalance(fb));
     const through = fb.date.toLocaleString(undefined, { month: "short", day: "numeric" });
-    setText("balance-period", `${fb.days} days through ${through}`);
+    setText("balance-summary", `${describeBalance(fb)} over the ${fb.days} days through ${through}.`);
 
     const max = Math.max(fb.inflow, fb.outflow, 1);
     setBar("bar-inflow", fb.inflow, max);
@@ -693,7 +692,6 @@ function renderFlowBalance(key) {
     setText("value-outflow-balance", fmtApproxCfs(fb.outflow));
   } else {
     setText("balance-summary", "Not enough daily records yet to compare.");
-    setText("balance-period", "");
     setBar("bar-inflow", 0, 1);
     setBar("bar-outflow", 0, 1);
     setText("value-inflow", "\u2014");
@@ -726,6 +724,9 @@ function renderTable(key) {
   });
   tbody.appendChild(frag);
 }
+
+// Matches the phone breakpoint in reservoir.css.
+const phoneLayout = window.matchMedia("(max-width: 640px)");
 
 function renderCharts(key) {
   const rows = filteredRows(key);
@@ -785,6 +786,7 @@ function renderCharts(key) {
       interaction: { mode: "index", intersect: false },
       plugins: {
         legend: {
+          display: !phoneLayout.matches, // the axis title says it on phones
           position: "top",
           align: "end",
           labels: { color: tickColor, font: { family: fontFamily, size: 11 }, boxWidth: 12 },
@@ -803,9 +805,9 @@ function renderCharts(key) {
       scales: {
         x: {
           type: "time",
-          time: { unit: state.range === "7" ? "day" : "week" },
+          time: { unit: state.range === "7" ? "day" : "week", displayFormats: { week: "MMM d" } },
           grid: { color: gridColor },
-          ticks: { color: tickColor, font: { family: fontFamily, size: 10 } },
+          ticks: { color: tickColor, font: { family: fontFamily, size: 10 }, maxRotation: 0, maxTicksLimit: phoneLayout.matches ? 3 : 11 },
         },
         yFbm: {
           position: "left",
@@ -814,6 +816,8 @@ function renderCharts(key) {
           title: { display: true, text: "ft below full", color: tickColor, font: { family: fontFamily, size: 10 } },
         },
         yLevel: {
+          // No room on phones; head level is still in the tooltip.
+          display: !phoneLayout.matches,
           position: "right",
           grid: { display: false },
           ticks: { color: tickColor, font: { family: fontFamily, size: 10 } },
@@ -851,9 +855,9 @@ function renderCharts(key) {
       scales: {
         x: {
           type: "time",
-          time: { unit: state.range === "7" ? "day" : "week" },
+          time: { unit: state.range === "7" ? "day" : "week", displayFormats: { week: "MMM d" } },
           grid: { color: gridColor },
-          ticks: { color: tickColor, font: { family: fontFamily, size: 10 } },
+          ticks: { color: tickColor, font: { family: fontFamily, size: 10 }, maxRotation: 0, maxTicksLimit: phoneLayout.matches ? 3 : 11 },
         },
         y: {
           grid: { color: gridColor },
@@ -887,6 +891,10 @@ function wireTabs() {
   });
 }
 
+function wirePhoneLayout() {
+  phoneLayout.addEventListener("change", () => renderCharts(state.activeDam));
+}
+
 function wireRangeToggle() {
   document.querySelectorAll(".range-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -912,6 +920,7 @@ function logAllBacktests() {
 async function init() {
   wireTabs();
   wireRangeToggle();
+  wirePhoneLayout();
   try {
     await loadAll();
     renderAll();

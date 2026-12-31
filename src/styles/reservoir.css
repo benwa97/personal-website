@@ -533,7 +533,14 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
   .summary-panel { padding: 20px 18px 18px; }
   .summary-answers { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .dam-tabs { gap: 0; }
-  .dam-tab { margin-right: 14px; font-size: 13.5px; }
+  .dam-tab { margin-right: 14px; font-size: 13.5px; white-space: nowrap; }
+
+  /* Keep headings to one line on phones. The tabs right below already name
+     both reservoirs, so the location line can drop them. */
+  .wide-only, .tab-index { display: none; }
+  .brand-text h1 { font-size: 26px; white-space: nowrap; }
+  .gauge-label { letter-spacing: 0.02em; }
+  .flow-bar-row { grid-template-columns: 84px minmax(0, 1fr) 66px; gap: 10px; }
 }
 
 /* ------------------------------------------------------------------
