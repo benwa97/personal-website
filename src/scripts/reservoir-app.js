@@ -20,16 +20,19 @@ const SOURCES = {
 };
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000; // re-check the API every 5 minutes
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const SYNC_STALE_AFTER_MS = 60 * 60 * 1000; // flag as stale if we haven't synced with WVIC in 60min (3 missed 20-min cycles)
 
 const state = {
   activeDam: "rice",
-  range: "7",
+  range: "30",
   data: {}, // dam key -> array of row objects
   daily: {}, // dam key -> array of once-a-day records
   lastSynced: {}, // dam key -> Date | null (when we last successfully reached WVIC)
 };
 
+let summaryChart = null;
 let levelChart = null;
 let flowChart = null;
 
@@ -105,6 +108,8 @@ async function loadDam(key) {
     .filter((r) => r.datetime !== null)
     .sort((a, b) => a.datetime - b.datetime);
 
+  addTrendLevels(rows);
+
   const daily = (raw.daily || [])
     .map((r) => ({
       date: parseSiteDay(r.date),
@@ -170,14 +175,69 @@ function filteredRows(key) {
   return rows.filter((r) => r.datetime.getTime() >= cutoff);
 }
 
+// ---------------------------------------------------------------
+// Trend and prediction
+//
+// The page gives one trend (the past 7 days) and one prediction (that
+// trend continued for 3 more days). Backtesting on Nov-Dec 2026 readings
+// showed the 7-day trend predicting better than a 24h or 3d one, and
+// errors more than doubling between 3 and 7 days out.
+// ---------------------------------------------------------------
+
+const TREND_HOURS = 7 * 24;
+const PREDICTION_HOURS = 3 * 24;
+// About 80% of backtested 3-day predictions landed within this. Recheck it
+// against the backtest logged to the console, especially after spring runoff.
+const PREDICTION_MARGIN_FT = 0.15;
+
 const LEVEL_DEADBAND_FT = 0.05; // ignore changes smaller than this as "steady"
 const LEVEL_ALERT_DROP_FT = 0.14; // ~1ft/week pace sustained over 24h
+const REFERENCE_TOLERANCE_MS = 12 * HOUR_MS; // how far off the window's start a reading may be
+const READINGS_STALE_AFTER_MS = DAY_MS; // too old to call "now" or predict from
 
-const TREND_WINDOWS = [
-  { key: "24h", hours: 24 },
-  { key: "3d", hours: 72 },
-  { key: "7d", hours: 168 },
-];
+// Sensor adjustments. WVIC occasionally recalibrates a level sensor, which
+// makes the readings step by a tenth of a foot or more at once and stay there
+// (both dams did on 12/07/2026). That isn't water moving, so trends are worked
+// out from `trend_level`: head_level with everything before a step shifted to
+// match the readings after it. Tables and history show the raw readings.
+const SENSOR_STEP_FT = 0.08; // far more than these lakes really move in an hour
+const SENSOR_STEP_MAX_HOURS = 2; // a longer run of jumps is treated as real
+const SENSOR_STEP_COMPARE = 6; // readings either side used to confirm it stuck
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function addTrendLevels(rows) {
+  const valid = rows.filter((r) => r.head_level !== null);
+  const isJump = (i) =>
+    i > 0 &&
+    i < valid.length &&
+    valid[i].datetime - valid[i - 1].datetime <= 1.5 * HOUR_MS &&
+    Math.abs(valid[i].head_level - valid[i - 1].head_level) >= SENSOR_STEP_FT - 1e-9;
+
+  const stepAt = new Map(); // index of the first reading after a step -> its size
+  for (let i = 1; i < valid.length; i++) {
+    if (!isJump(i)) continue;
+    const first = i;
+    while (isJump(i + 1)) i++;
+    if (i - first + 1 > SENSOR_STEP_MAX_HOURS) continue;
+
+    const before = valid.slice(Math.max(0, first - SENSOR_STEP_COMPARE), first).map((r) => r.head_level);
+    const after = valid.slice(i, i + SENSOR_STEP_COMPARE).map((r) => r.head_level);
+    if (before.length < 3 || after.length < 3) continue;
+    const step = median(after) - median(before);
+    if (Math.abs(step) >= SENSOR_STEP_FT) stepAt.set(i, step); // otherwise just a brief spike
+  }
+
+  let shift = 0;
+  for (let i = valid.length - 1; i >= 0; i--) {
+    valid[i].trend_level = valid[i].head_level + shift;
+    shift += stepAt.get(i) || 0;
+  }
+}
 
 const TREND_META = {
   rising: { arrow: "\u25b2", label: "Rising" },
@@ -185,55 +245,54 @@ const TREND_META = {
   steady: { arrow: "\u25cf", label: "Steady" },
 };
 
-// Looks back `windowHours` from the latest reading and reports how much the
-// level/freeboard moved over that window, plus a naive same-length forward
-// projection (i.e. "if the last N hours repeat, where does it end up").
-function computeTrendForWindow(rows, windowHours, asOfIndex = rows.length - 1) {
-  if (rows.length === 0 || asOfIndex < 0 || asOfIndex >= rows.length) return null;
-
+// How the level moved over the `windowHours` before a reading, or null if
+// there's no reading close enough to the start of that window.
+// Pass field "head_level" to use raw readings.
+function computeTrend(rows, windowHours, asOfIndex = rows.length - 1, field = "trend_level") {
   const latest = rows[asOfIndex];
-  if (latest.head_level === null || latest.feet_below_maximum === null) return null;
+  if (!latest || latest.head_level === null || latest.feet_below_maximum === null) return null;
 
-  const cutoff = latest.datetime.getTime() - windowHours * 60 * 60 * 1000;
-  if (rows[0].datetime.getTime() > cutoff) return null; // not enough history yet
-
-  let reference = rows[0];
-  for (let i = asOfIndex; i >= 0; i--) {
-    if (rows[i].datetime.getTime() <= cutoff) {
-      reference = rows[i];
-      break;
-    }
-  }
+  const startMs = latest.datetime.getTime() - windowHours * HOUR_MS;
+  const reference = closestRowTo(rows, startMs);
   if (
-    reference === latest ||
     reference.head_level === null ||
-    reference.feet_below_maximum === null
+    Math.abs(reference.datetime.getTime() - startMs) > REFERENCE_TOLERANCE_MS
   ) {
     return null;
   }
 
-  const deltaHead = latest.head_level - reference.head_level;
-  const deltaFbm = latest.feet_below_maximum - reference.feet_below_maximum;
+  const hours = (latest.datetime.getTime() - reference.datetime.getTime()) / HOUR_MS;
+  if (hours <= 0) return null;
+  const deltaHead = latest[field] - reference[field];
 
   let trend = "steady";
   if (Math.abs(deltaHead) >= LEVEL_DEADBAND_FT) trend = deltaHead > 0 ? "rising" : "falling";
 
-  return {
-    trend,
-    deltaHead,
-    projectedFbm: latest.feet_below_maximum + deltaFbm,
+  return { trend, deltaHead, ftPerHour: deltaHead / hours };
+}
+
+// Everything the summary shows, or null with no usable latest reading.
+// `level` is relative to full: negative = below, as plotted on the charts.
+function computeSummary(key) {
+  const rows = state.data[key] || [];
+  const latest = rows[rows.length - 1];
+  if (!latest || latest.feet_below_maximum === null) return null;
+
+  const level = -latest.feet_below_maximum;
+  const isStale = centralNow() - latest.datetime.getTime() > READINGS_STALE_AFTER_MS;
+  const trend = isStale ? null : computeTrend(rows, TREND_HOURS);
+  const prediction = trend && {
+    date: new Date(latest.datetime.getTime() + PREDICTION_HOURS * HOUR_MS),
+    level: level + trend.ftPerHour * PREDICTION_HOURS,
   };
+  return { latest, level, isStale, trend, prediction };
 }
 
 // ---------------------------------------------------------------
-// Forecast backtesting -- the forecast is a pure function of history up
-// to a point in time, so we don't need to log predictions and wait for
-// them to mature. Instead, for every past reading we already have, we
-// recompute what the forecast would have said back then (using only
-// data available as of that reading) and compare it to the reading that
-// actually arrived one window later. Logged to the console rather than
-// shown in the UI -- this is a QA/maintenance tool, not something site
-// visitors need.
+// Backtesting -- the prediction is a pure function of history up to a
+// point in time, so for every past reading we recompute what we would
+// have predicted then and compare it with what actually happened. Logged
+// to the console: this is a maintenance tool, not something visitors need.
 // ---------------------------------------------------------------
 
 const BACKTEST_MATCH_TOLERANCE_MS = 90 * 60 * 1000; // accept an actual reading up to 90min off the exact horizon
@@ -252,144 +311,47 @@ function closestRowTo(rows, targetMs) {
   return rows[lo];
 }
 
-function backtestWindow(rows, windowHours) {
+function backtestPrediction(rows, horizonHours) {
   const lastMs = rows[rows.length - 1].datetime.getTime();
-  let n = 0, sumAbsError = 0, sumSquaredError = 0, correctDirection = 0;
+  const errors = [];
+  const noChangeErrors = [];
 
   for (let i = 0; i < rows.length; i++) {
-    const targetMs = rows[i].datetime.getTime() + windowHours * 60 * 60 * 1000;
-    if (targetMs > lastMs) break; // this and every later `i` also hasn't happened yet
+    const targetMs = rows[i].datetime.getTime() + horizonHours * HOUR_MS;
+    if (targetMs > lastMs) break; // this and every later `i` hasn't happened yet
 
-    const forecast = computeTrendForWindow(rows, windowHours, i);
-    if (!forecast) continue;
-
+    const trend = computeTrend(rows, TREND_HOURS, i);
     const actual = closestRowTo(rows, targetMs);
-    if (!actual || actual.head_level === null || actual.feet_below_maximum === null) continue;
+    if (!trend || actual.head_level === null) continue;
     if (Math.abs(actual.datetime.getTime() - targetMs) > BACKTEST_MATCH_TOLERANCE_MS) continue;
 
-    const actualDeltaHead = actual.head_level - rows[i].head_level;
-    let actualTrend = "steady";
-    if (Math.abs(actualDeltaHead) >= LEVEL_DEADBAND_FT) actualTrend = actualDeltaHead > 0 ? "rising" : "falling";
-
-    const error = actual.feet_below_maximum - forecast.projectedFbm;
-    n++;
-    sumAbsError += Math.abs(error);
-    sumSquaredError += error * error;
-    if (actualTrend === forecast.trend) correctDirection++;
+    const actualDelta = actual.trend_level - rows[i].trend_level;
+    errors.push(Math.abs(trend.ftPerHour * horizonHours - actualDelta));
+    noChangeErrors.push(Math.abs(actualDelta));
   }
 
-  if (n === 0) return null;
+  if (errors.length === 0) return null;
+  const mean = (a) => a.reduce((sum, v) => sum + v, 0) / a.length;
+  errors.sort((a, b) => a - b);
   return {
-    sampleCount: n,
-    meanAbsErrorFt: sumAbsError / n,
-    rmseFt: Math.sqrt(sumSquaredError / n),
-    directionAccuracyPct: (correctDirection / n) * 100,
+    samples: errors.length,
+    "mean error (ft)": mean(errors).toFixed(3),
+    "80% within (ft)": errors[Math.floor((errors.length - 1) * 0.8)].toFixed(2),
+    "mean error if assuming no change (ft)": mean(noChangeErrors).toFixed(3),
   };
 }
 
-function logForecastBacktest(key) {
+function logPredictionBacktest(key) {
   const rows = state.data[key] || [];
   if (rows.length === 0) return;
 
   const table = {};
-  TREND_WINDOWS.forEach(({ key: windowKey, hours }) => {
-    const r = backtestWindow(rows, hours);
-    table[windowKey] = r
-      ? {
-          samples: r.sampleCount,
-          "mean abs error (ft)": r.meanAbsErrorFt.toFixed(3),
-          "rmse (ft)": r.rmseFt.toFixed(3),
-          "direction correct": `${r.directionAccuracyPct.toFixed(0)}%`,
-        }
-      : { samples: 0, "mean abs error (ft)": "—", "rmse (ft)": "—", "direction correct": "—" };
+  [24, PREDICTION_HOURS, 7 * 24].forEach((hours) => {
+    table[`${hours / 24}d ahead`] = backtestPrediction(rows, hours) || { samples: 0 };
   });
-
-  console.groupCollapsed(`[reservoir-forecast] ${key}: backtested forecast accuracy`);
+  console.groupCollapsed(`[reservoir-forecast] ${key}: backtested prediction accuracy`);
   console.table(table);
   console.groupEnd();
-}
-
-// ---------------------------------------------------------------
-// Noise floor -- empirical grounding for LEVEL_DEADBAND_FT. Compares the
-// base hour-to-hour sensor jitter against the 24h deltas the deadband is
-// actually applied to, so the threshold can be picked from real data
-// instead of a guess.
-// ---------------------------------------------------------------
-
-function summarizeAbsDeltas(values) {
-  if (values.length === 0) return null;
-  const abs = values.map(Math.abs).sort((a, b) => a - b);
-  const n = abs.length;
-  const pick = (p) => abs[Math.min(n - 1, Math.floor(n * p))];
-  return {
-    n,
-    mean: abs.reduce((sum, v) => sum + v, 0) / n,
-    median: pick(0.5),
-    p90: pick(0.9),
-    max: abs[n - 1],
-  };
-}
-
-function logNoiseFloor(key) {
-  const rows = state.data[key] || [];
-  if (rows.length < 2) return;
-
-  // Base sensor/reporting jitter: consecutive ~hourly readings.
-  const hourlyDeltas = [];
-  for (let i = 0; i < rows.length - 1; i++) {
-    const a = rows[i], b = rows[i + 1];
-    if (a.head_level === null || b.head_level === null) continue;
-    const hours = (b.datetime.getTime() - a.datetime.getTime()) / (60 * 60 * 1000);
-    if (hours < 0.5 || hours > 1.5) continue; // skip gaps -- not a clean hourly pair
-    hourlyDeltas.push(b.head_level - a.head_level);
-  }
-
-  // The actual 24h deltas the Level Trend gauge/deadband compare against,
-  // computed at every point in history (same helper the backtest uses).
-  const dailyDeltas = [];
-  for (let i = 0; i < rows.length; i++) {
-    const r = computeTrendForWindow(rows, 24, i);
-    if (r) dailyDeltas.push(r.deltaHead);
-  }
-
-  const hourly = summarizeAbsDeltas(hourlyDeltas);
-  const daily = summarizeAbsDeltas(dailyDeltas);
-  if (!hourly || !daily) return;
-
-  const steadyPct = (dailyDeltas.filter((d) => Math.abs(d) < LEVEL_DEADBAND_FT).length / dailyDeltas.length) * 100;
-
-  console.groupCollapsed(`[reservoir-forecast] ${key}: level-change noise floor`);
-  console.table({
-    "hour-to-hour |Δ| (ft)": { samples: hourly.n, mean: hourly.mean.toFixed(3), median: hourly.median.toFixed(3), p90: hourly.p90.toFixed(3), max: hourly.max.toFixed(3) },
-    "24h |Δ| (ft)": { samples: daily.n, mean: daily.mean.toFixed(3), median: daily.median.toFixed(3), p90: daily.p90.toFixed(3), max: daily.max.toFixed(3) },
-  });
-  console.log(`Current deadband (${LEVEL_DEADBAND_FT} ft) calls ${steadyPct.toFixed(0)}% of all 24h windows in history "steady".`);
-  console.groupEnd();
-}
-
-function renderLevelTrend(key) {
-  const rows = state.data[key] || [];
-  const arrow = document.getElementById("trend-arrow-head");
-  const value = document.getElementById("value-head-trend");
-  const detail = document.getElementById("value-head-trend-detail");
-
-  const lt = computeTrendForWindow(rows, 24);
-  arrow.classList.remove("rising", "falling", "steady");
-
-  if (!lt) {
-    arrow.textContent = "\u2014";
-    value.textContent = "\u2014";
-    detail.textContent = "Not enough data yet";
-    return;
-  }
-
-  const meta = TREND_META[lt.trend];
-  arrow.classList.add(lt.trend);
-  arrow.textContent = meta.arrow;
-  value.textContent = meta.label;
-
-  const sign = lt.deltaHead >= 0 ? "+" : "\u2212";
-  detail.textContent = `${sign}${fmt2(Math.abs(lt.deltaHead))} ft over 24h`;
 }
 
 function renderLevelAlert(key) {
@@ -397,7 +359,9 @@ function renderLevelAlert(key) {
   const banner = document.getElementById("level-alert");
   const text = document.getElementById("level-alert-text");
 
-  const lt = computeTrendForWindow(rows, 24);
+  // Raw readings on purpose: a real sudden drop must never be explained away
+  // as a sensor adjustment here.
+  const lt = computeTrend(rows, 24, rows.length - 1, "head_level");
   const isSharpDrop = lt && lt.trend === "falling" && Math.abs(lt.deltaHead) >= LEVEL_ALERT_DROP_FT;
 
   banner.hidden = !isSharpDrop;
@@ -406,43 +370,148 @@ function renderLevelAlert(key) {
   }
 }
 
-function renderTrendForecastRow(windowKey, result) {
-  const arrow = document.getElementById(`trend-fc-${windowKey}-arrow`);
-  const status = document.getElementById(`trend-fc-${windowKey}-status`);
-  const change = document.getElementById(`trend-fc-${windowKey}-change`);
-  const forecast = document.getElementById(`trend-fc-${windowKey}-forecast`);
+const fmtDay = (d) => d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const fmtFeet = (n) => `${fmt2(Math.abs(n))} ft`;
+// Levels are plotted as negative feet so up means fuller, but labeled as
+// plain feet below full ("+" if above).
+const fmtAxisFeet = (v) => (v > 0 ? `+${v.toFixed(2)}` : Math.abs(v).toFixed(2));
+const relativeToFull = (level) => (level > 0 ? "above full" : "below full");
 
-  arrow.classList.remove("rising", "falling", "steady");
-  forecast.classList.remove("trend-forecast-warning");
+function renderSummary(key) {
+  const setText = (id, text) => { document.getElementById(id).textContent = text; };
+  const summary = computeSummary(key);
+  const { latest, level, isStale, trend, prediction } = summary || {};
 
-  if (!result) {
-    arrow.textContent = "\u2014";
-    status.textContent = "\u2014";
-    change.textContent = "Not enough data yet";
-    forecast.textContent = "\u2014";
-    return;
+  setText("now-label", isStale ? "Last known level" : "Water level now");
+  setText("now-value", summary ? fmtFeet(level) : "\u2014");
+  setText("now-detail", summary ? relativeToFull(level) : "No readings yet");
+
+  const trendEl = document.getElementById("trend-value");
+  trendEl.classList.remove("rising", "falling", "steady");
+  if (trend) {
+    const { arrow, label } = TREND_META[trend.trend];
+    trendEl.classList.add(trend.trend);
+    setText("trend-value", `${arrow} ${label}`);
+    const change = fmt2(Math.abs(trend.deltaHead));
+    setText(
+      "trend-detail",
+      change === "0.00"
+        ? "no change in the past 7 days"
+        : `${trend.deltaHead > 0 ? "up" : "down"} ${change} ft in the past 7 days`
+    );
+  } else {
+    setText("trend-value", "\u2014");
+    setText("trend-detail", isStale ? "Waiting for new readings" : "Needs 7 days of readings");
   }
 
-  const meta = TREND_META[result.trend];
-  arrow.classList.add(result.trend);
-  arrow.textContent = meta.arrow;
-  status.textContent = meta.label;
+  document.getElementById("prediction-value").classList.toggle("is-over", Boolean(prediction && prediction.level > 0));
+  setText("prediction-label", prediction ? `By ${fmtDay(prediction.date)}, if this continues` : "If this continues");
+  setText("prediction-value", prediction ? fmtFeet(prediction.level) : "\u2014");
+  setText(
+    "prediction-detail",
+    prediction
+      ? `${relativeToFull(prediction.level)}, give or take ${PREDICTION_MARGIN_FT} ft`
+      : "Not enough data to predict"
+  );
+  setText(
+    "full-level",
+    latest && latest.head_level !== null ? ` (${fmt2(latest.head_level + latest.feet_below_maximum)} ft above sea level)` : ""
+  );
 
-  const sign = result.deltaHead >= 0 ? "+" : "\u2212";
-  change.textContent = `${sign}${fmt2(Math.abs(result.deltaHead))} ft`;
-
-  // Displayed as a negative "water level" reading (0 = max), matching the
-  // chart -- projectedFbm itself stays in the original positive-below-max
-  // convention since that's what the <= 0 warning check below needs.
-  forecast.textContent = `${fmt2(-result.projectedFbm)} ft`;
-  // <= 0 means the projection has the lake crossing above maximum elevation.
-  if (result.projectedFbm <= 0) forecast.classList.add("trend-forecast-warning");
+  renderSummaryChart(key, summary);
 }
 
-function renderTrendForecastPanel(key) {
-  const rows = state.data[key] || [];
-  TREND_WINDOWS.forEach(({ key: windowKey, hours }) => {
-    renderTrendForecastRow(windowKey, computeTrendForWindow(rows, hours));
+function renderSummaryChart(key, summary) {
+  const canvas = document.getElementById("chart-summary");
+  if (summaryChart) {
+    summaryChart.destroy();
+    summaryChart = null;
+  }
+  if (!summary) return;
+
+  const { latest, level, prediction } = summary;
+  const startMs = latest.datetime.getTime() - TREND_HOURS * HOUR_MS;
+  const measured = state.data[key]
+    .filter((r) => r.datetime.getTime() >= startMs && r.head_level !== null)
+    .map((r) => ({ x: r.datetime, y: level + (r.trend_level - latest.trend_level) }));
+  const now = { x: latest.datetime, y: level };
+  const color = SOURCES[key].color;
+  const brass = "#B5793C";
+  const tickColor = "#4C625F";
+  const font = { family: "'IBM Plex Mono', monospace", size: 11 };
+
+  const datasets = [
+    {
+      label: "Measured",
+      data: measured,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 2.5,
+      clip: 8,
+      tension: 0.15,
+      pointRadius: measured.map((_, i) => (i === measured.length - 1 ? 5 : 0)),
+    },
+  ];
+  if (prediction) {
+    const end = (offset) => ({ x: prediction.date, y: prediction.level + offset });
+    const edge = { borderWidth: 0, pointRadius: 0, pointHitRadius: 0, backgroundColor: brass + "2E" };
+    datasets.push(
+      {
+        label: "If this continues",
+        data: [now, end(0)],
+        borderColor: brass,
+        backgroundColor: brass,
+        borderWidth: 2.5,
+        borderDash: [6, 5],
+        clip: 8, // keep the end dot whole at the chart's edge
+        pointRadius: [0, 5],
+      },
+      { ...edge, label: "margin", data: [now, end(PREDICTION_MARGIN_FT)], fill: false },
+      { ...edge, label: "margin", data: [now, end(-PREDICTION_MARGIN_FT)], fill: "-1" }
+    );
+  }
+
+  canvas.setAttribute(
+    "aria-label",
+    `Water level over the past 7 days, now ${fmtFeet(level)} ${relativeToFull(level)}` +
+      (prediction ? `, projected ${fmtFeet(prediction.level)} ${relativeToFull(prediction.level)} by ${fmtDay(prediction.date)}` : "")
+  );
+
+  summaryChart = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          titleFont: font,
+          bodyFont: font,
+          filter: (item) => item.dataset.label !== "margin",
+          callbacks: {
+            label: (item) => `${item.dataset.label}: ${fmtFeet(item.parsed.y)} ${relativeToFull(item.parsed.y)}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          type: "time",
+          min: startMs,
+          max: prediction ? prediction.date.getTime() : latest.datetime.getTime(),
+          time: { unit: "day" },
+          grid: { color: "rgba(22,50,58,0.08)" },
+          ticks: { color: tickColor, font, maxRotation: 0, autoSkipPadding: 12 },
+        },
+        y: {
+          grace: "10%",
+          grid: { color: "rgba(22,50,58,0.08)" },
+          ticks: { color: tickColor, font, maxTicksLimit: 6, callback: fmtAxisFeet },
+          title: { display: true, text: "ft below full", color: tickColor, font },
+        },
+      },
+    },
   });
 }
 
@@ -450,11 +519,9 @@ function renderGauges(key) {
   const rows = state.data[key] || [];
   const latest = rows[rows.length - 1];
 
-  renderLevelTrend(key);
+  renderSummary(key);
   renderLevelAlert(key);
-  document.getElementById("value-flow").textContent = latest ? fmt0(latest.gate_flow) : "\u2014";
-  document.getElementById("value-fbm").textContent =
-    latest && latest.feet_below_maximum !== null ? fmt2(-latest.feet_below_maximum) : "\u2014";
+  document.getElementById("value-flow").textContent = latest && latest.gate_flow !== null ? `Latest: ${fmt0(latest.gate_flow)} cfs` : "";
 
   // "As of" = the most recent hour WVIC itself has published.
   document.getElementById("as-of-time").textContent = latest ? fmtDateTime(latest.datetime) : "\u2014";
@@ -499,7 +566,6 @@ const FLOW_DEADBAND_CFS = 10; // ignore differences smaller than this as "steady
 const BALANCE_WINDOW_DAYS = 7;
 const BALANCE_MIN_DAYS = 3; // don't estimate from less history than this
 const NET_FLOW_HISTORY_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const CFS_PER_MCF_PER_DAY = 1e6 / 86400; // million cubic ft per day -> cubic ft per second
 
 const daysBetween = (a, b) => Math.round((b.getTime() - a.getTime()) / DAY_MS);
@@ -599,18 +665,12 @@ function renderNetFlowSparkline(key) {
   });
 }
 
-const BALANCE_TRENDS = {
-  rising: { arrow: "\u25B2", label: "Gaining water" },
-  falling: { arrow: "\u25BC", label: "Losing water" },
-  steady: { arrow: "\u25CF", label: "Holding steady" },
-};
-
 // Deliberately worded as "how has the past week gone", with rounded
 // averages, so it can't be mistaken for a live reading like Gate Flow.
 function describeBalance({ trend, pctDiff }) {
-  if (trend === "steady") return "About as much water came in as went out";
-  const amount = pctDiff === null ? "More" : `About ${fmt0(Math.abs(pctDiff))}% more`;
-  return trend === "rising" ? `${amount} came in than went out` : `${amount} went out than came in`;
+  if (trend === "steady") return "About as much water came in as went out.";
+  const amount = pctDiff === null ? "More water" : `About ${fmt0(Math.abs(pctDiff))}% more water`;
+  return trend === "rising" ? `${amount} came in than went out.` : `${amount} went out than came in.`;
 }
 
 const fmtApproxCfs = (n) => `~${Math.round(n / 10) * 10} cfs`;
@@ -621,14 +681,7 @@ function renderFlowBalance(key) {
   const setBar = (id, value, max) => {
     document.getElementById(id).style.width = `${(Math.max(value, 0) / max) * 100}%`;
   };
-  const icon = document.getElementById("trend-icon");
-  icon.classList.remove("rising", "falling", "steady");
-
   if (fb) {
-    const { arrow, label } = BALANCE_TRENDS[fb.trend];
-    icon.classList.add(fb.trend);
-    icon.textContent = arrow;
-    setText("trend-label", label);
     setText("balance-summary", describeBalance(fb));
     const through = fb.date.toLocaleString(undefined, { month: "short", day: "numeric" });
     setText("balance-period", `${fb.days} days through ${through}`);
@@ -639,9 +692,7 @@ function renderFlowBalance(key) {
     setText("value-inflow", fmtApproxCfs(Math.max(fb.inflow, 0)));
     setText("value-outflow-balance", fmtApproxCfs(fb.outflow));
   } else {
-    icon.textContent = "\u2014";
-    setText("trend-label", "Not enough data yet");
-    setText("balance-summary", "Needs a few days of daily records to compare");
+    setText("balance-summary", "Not enough daily records yet to compare.");
     setText("balance-period", "");
     setBar("bar-inflow", 0, 1);
     setBar("bar-outflow", 0, 1);
@@ -704,7 +755,7 @@ function renderCharts(key) {
           // makes the line move the same direction as the lake filling
           // without needing a reversed axis -- but it's presented here as
           // the water level itself, not framed around the max line.
-          label: "Water Level (ft below max)",
+          label: "Water Level (ft below full)",
           data: rows.map((r) => (r.feet_below_maximum === null ? null : -r.feet_below_maximum)),
           borderColor: "#B5793C",
           backgroundColor: "#B5793C22",
@@ -741,6 +792,12 @@ function renderCharts(key) {
         tooltip: {
           titleFont: { family: fontFamily },
           bodyFont: { family: fontFamily },
+          callbacks: {
+            label: (item) =>
+              item.dataset.yAxisID === "yFbm"
+                ? `Water level: ${fmtFeet(item.parsed.y)} ${relativeToFull(item.parsed.y)}`
+                : `Head level: ${fmt2(item.parsed.y)} ft`,
+          },
         },
       },
       scales: {
@@ -753,8 +810,8 @@ function renderCharts(key) {
         yFbm: {
           position: "left",
           grid: { color: gridColor },
-          ticks: { color: tickColor, font: { family: fontFamily, size: 10 } },
-          title: { display: true, text: "water level (ft below max)", color: tickColor, font: { family: fontFamily, size: 10 } },
+          ticks: { color: tickColor, font: { family: fontFamily, size: 10 }, callback: fmtAxisFeet },
+          title: { display: true, text: "ft below full", color: tickColor, font: { family: fontFamily, size: 10 } },
         },
         yLevel: {
           position: "right",
@@ -810,7 +867,6 @@ function renderCharts(key) {
 
 function renderAll() {
   renderGauges(state.activeDam);
-  renderTrendForecastPanel(state.activeDam);
   renderFlowBalance(state.activeDam);
   renderCharts(state.activeDam);
   renderTable(state.activeDam);
@@ -847,10 +903,9 @@ function wireRangeToggle() {
 // Boot
 // ---------------------------------------------------------------
 
-function logAllForecastBacktests() {
+function logAllBacktests() {
   Object.keys(SOURCES).forEach((key) => {
-    logForecastBacktest(key);
-    logNoiseFloor(key);
+    logPredictionBacktest(key);
   });
 }
 
@@ -860,7 +915,7 @@ async function init() {
   try {
     await loadAll();
     renderAll();
-    logAllForecastBacktests();
+    logAllBacktests();
   } catch (err) {
     console.error(err);
     document.getElementById("freshness-label").textContent = "Failed to load data";
@@ -871,7 +926,7 @@ async function init() {
     try {
       await loadAll();
       renderAll();
-      logAllForecastBacktests();
+      logAllBacktests();
     } catch (err) {
       console.error("[reservoir-gauge] refresh failed:", err);
     }
