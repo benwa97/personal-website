@@ -18,6 +18,14 @@ import "../styles/reservoir.css";
 import ReservoirNote from "../components/ReservoirNote.astro";
 
 const today = new Date();
+
+const title = "Reservoir Gauge — Tomahawk, WI";
+const description =
+  "Water levels, trends and seasonal conditions for the Rice and Willow reservoirs near Tomahawk, WI. Unofficial; not affiliated with WVIC.";
+const pageURL = new URL("/reservoir/", Astro.site);
+// Messaging apps save previews, so the image must not show live readings.
+// Rename the file if it changes, or old copies will keep showing.
+const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
 ---
 
 <!DOCTYPE html>
@@ -27,8 +35,19 @@ const today = new Date();
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- Phone status bar color. Keep in step with --ink, the header background. -->
   <meta name="theme-color" content="#16323A">
-  <title>Reservoir Gauge — Tomahawk, WI</title>
-    <meta name="description" content="Hourly tracker for the reservoirs near Tomahawk, WI, built from data published by WVIC. Not affiliated with WVIC.">
+  <title>{title}</title>
+  <meta name="description" content={description}>
+
+  <!-- Link preview, for when the page is shared -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content={pageURL}>
+  <meta property="og:title" content={title}>
+  <meta property="og:description" content={description}>
+  <meta property="og:image" content={previewImage}>
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Reservoir Gauge: Rice and Willow water levels and conditions, Tomahawk, WI">
+  <meta name="twitter:card" content="summary_large_image">
 
   <link rel="icon" href="/reservoir/favicon.ico" sizes="32x32">
   <link rel="icon" type="image/svg+xml" href="/reservoir/favicon.svg">
