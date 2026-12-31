@@ -99,9 +99,83 @@ const today = new Date();
       <canvas id="chart-summary" role="img" aria-label="Water level chart"></canvas>
     </div>
     <div class="wide-only"><ReservoirNote /></div>
+    <details class="chart-note phone-only">
+      <summary>How to read this chart</summary>
+      <ReservoirNote />
+    </details>
   </section>
 
-  <h2 class="section-title">The data behind it</h2>
+  <!-- data-new-until: last day (Central) a section is marked "New". -->
+  <!-- Only shown November through April; see renderConditions(). -->
+  <section class="season-section" id="winter-section" data-new-until="2027-02-28" hidden>
+    <h2 class="section-title">Winter conditions <span class="new-badge">New</span></h2>
+    <div class="data-rows">
+      <details class="chart-panel data-row" id="ice-row" open>
+        <summary>
+          <h2>Freezing Trend</h2>
+          <span class="row-fact" id="fact-ice"></span>
+        </summary>
+        <p class="balance-summary river-summary" id="ice-summary">&mdash;</p>
+        <p class="balance-summary river-summary" id="ice-outlook"></p>
+        <p class="safety-note">This is weather, not ice thickness. Always check the ice yourself.</p>
+        <p class="balance-caveat">
+          Based only on air temperature. It can't account for snow cover, sun,
+          currents near the dams and inlets, springs, or changing water levels,
+          which can leave thin or unsupported ice. Temperatures from
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.
+        </p>
+      </details>
+      <details class="chart-panel data-row" id="snow-row" open>
+        <summary>
+          <h2>Recent Snow</h2>
+          <span class="row-fact" id="fact-snow"></span>
+        </summary>
+        <p class="balance-summary river-summary" id="snow-summary">&mdash;</p>
+        <p class="balance-caveat">
+          Measured at the National Weather Service observer station at Rice
+          Reservoir. Snow insulates ice, so it grows more slowly, and can hide
+          weak spots.
+        </p>
+      </details>
+    </div>
+  </section>
+
+  <!-- Only shown May through October; see renderConditions(). -->
+  <section class="season-section" id="summer-section" data-new-until="2027-06-30" hidden>
+    <h2 class="section-title">Summer conditions <span class="new-badge">New</span></h2>
+    <div class="data-rows">
+      <details class="chart-panel data-row" id="water-row" open>
+        <summary>
+          <h2>Water Temperature</h2>
+          <span class="row-fact" id="fact-water"></span>
+        </summary>
+        <p class="balance-summary river-summary" id="water-summary">&mdash;</p>
+        <p class="balance-summary river-summary" id="water-outlook"></p>
+        <p class="safety-note" id="cold-water-note" hidden>Cold water is dangerous, even on a warm day.</p>
+        <p class="balance-caveat">
+          Estimated from recent air temperatures, not measured. The formula is
+          based on past readings from smaller lakes nearby, so these lakes may
+          differ. Water below the surface can be much colder, and it varies
+          with depth, wind and location. Air temperatures from
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.
+        </p>
+      </details>
+      <details class="chart-panel data-row" id="wind-row" open>
+        <summary>
+          <h2>Wind Today</h2>
+          <span class="row-fact" id="fact-wind"></span>
+        </summary>
+        <p class="balance-summary river-summary" id="wind-summary">&mdash;</p>
+        <p class="balance-caveat">
+          A forecast for the area around Rice, not a reading from the lake. It
+          can be windier on open water. Forecast from
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open&#8209;Meteo</a>.
+        </p>
+      </details>
+    </div>
+  </section>
+
+  <h2 class="section-title">Water level details</h2>
 
   <div class="data-rows">
     <details class="chart-panel data-row" open>
@@ -207,81 +281,7 @@ const today = new Date();
       </div>
     </details>
 
-    <details class="table-panel data-row phone-only" open>
-      <summary><h2>About These Numbers</h2></summary>
-      <ReservoirNote />
-    </details>
   </div>
-
-  <!-- data-new-until: last day (Central) a section is marked "New". -->
-  <!-- Only shown November through April; see renderConditions(). -->
-  <section class="season-section" id="winter-section" data-new-until="2027-02-28" hidden>
-    <h2 class="section-title">Winter conditions <span class="new-badge">New</span></h2>
-    <div class="data-rows">
-      <details class="chart-panel data-row" id="ice-row" open>
-        <summary>
-          <h2>Freezing Trend</h2>
-          <span class="row-fact" id="fact-ice"></span>
-        </summary>
-        <p class="balance-summary river-summary" id="ice-summary">&mdash;</p>
-        <p class="balance-summary river-summary" id="ice-outlook"></p>
-        <p class="safety-note">This is weather, not ice thickness. Always check the ice yourself.</p>
-        <p class="balance-caveat">
-          Based only on air temperature. It can't account for snow cover, sun,
-          currents near the dams and inlets, springs, or changing water levels,
-          which can leave thin or unsupported ice. Temperatures from
-          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.
-        </p>
-      </details>
-      <details class="chart-panel data-row" id="snow-row" open>
-        <summary>
-          <h2>Recent Snow</h2>
-          <span class="row-fact" id="fact-snow"></span>
-        </summary>
-        <p class="balance-summary river-summary" id="snow-summary">&mdash;</p>
-        <p class="balance-caveat">
-          Measured at the National Weather Service observer station at Rice
-          Reservoir. Snow insulates ice, so it grows more slowly, and can hide
-          weak spots.
-        </p>
-      </details>
-    </div>
-  </section>
-
-  <!-- Only shown May through October; see renderConditions(). -->
-  <section class="season-section" id="summer-section" data-new-until="2027-06-30" hidden>
-    <h2 class="section-title">Summer conditions <span class="new-badge">New</span></h2>
-    <div class="data-rows">
-      <details class="chart-panel data-row" id="water-row" open>
-        <summary>
-          <h2>Water Temperature</h2>
-          <span class="row-fact" id="fact-water"></span>
-        </summary>
-        <p class="balance-summary river-summary" id="water-summary">&mdash;</p>
-        <p class="balance-summary river-summary" id="water-outlook"></p>
-        <p class="safety-note" id="cold-water-note" hidden>Cold water is dangerous, even on a warm day.</p>
-        <p class="balance-caveat">
-          Estimated from recent air temperatures, not measured. The formula is
-          based on past readings from smaller lakes nearby, so these lakes may
-          differ. Water below the surface can be much colder, and it varies
-          with depth, wind and location. Air temperatures from
-          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.
-        </p>
-      </details>
-      <details class="chart-panel data-row" id="wind-row" open>
-        <summary>
-          <h2>Wind Today</h2>
-          <span class="row-fact" id="fact-wind"></span>
-        </summary>
-        <p class="balance-summary river-summary" id="wind-summary">&mdash;</p>
-        <p class="balance-caveat">
-          A forecast for the area around Rice, not a reading from the lake. It
-          can be windier on open water. Forecast from
-          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open&#8209;Meteo</a>.
-        </p>
-      </details>
-    </div>
-  </section>
 
   <script is:inline>
     // Rows start closed on phones. Inline so they never flash open.
@@ -294,14 +294,18 @@ const today = new Date();
 
 <footer class="site-footer">
   <p>
-    Source data collected periodically from
+    Lake data from
     <a href="https://wvic.com/data-and-reports" target="_blank" rel="noopener">wvic.com</a>.
+    Weather from
+    <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open&#8209;Meteo</a>
+    and the
+    <a href="https://www.weather.gov/" target="_blank" rel="noopener">National Weather Service</a>.
     <span class="footer-notes">Data subject to revision. All times are Central&nbsp;(CT).</span>
   </p>
   <p class="disclaimer">
     This is an independent, unofficial dashboard and is not affiliated with,
     endorsed by, or sponsored by the Wisconsin Valley Improvement Company.
-    Data is republished from WVIC's public website for convenience only and
+    Lake data is republished from WVIC's public website for convenience only and
     may be delayed, incomplete, or inaccurate &mdash; for official
     information, refer
     directly&nbsp;to&nbsp;<a href="https://www.wvic.com" target="_blank" rel="noopener">wvic.com</a>.
