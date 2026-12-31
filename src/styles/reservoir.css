@@ -622,6 +622,11 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
   .row-fact { margin-left: auto; font-family: var(--font-body); }
   .data-row > summary:has(.row-fact)::after { margin-left: 0; }
   .flow-bar-row { grid-template-columns: 84px minmax(0, 1fr) 66px; gap: 10px; }
+
+  /* Footer: no stray word left on a line of its own. */
+  .site-footer p { text-wrap: balance; }
+  .site-footer .disclaimer { text-wrap: pretty; }
+  .footer-notes { display: block; }
 }
 
 /* The smallest phones: same layout, slightly tighter. */
