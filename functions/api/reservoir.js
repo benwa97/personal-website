@@ -29,14 +29,16 @@ export async function onRequestGet(context) {
     );
   }
 
-  const [readingsJson, lastSynced] = await Promise.all([
+  const [readingsJson, lastSynced, dailyJson] = await Promise.all([
     env.WVIC_DATA.get(`readings:${dam}`),
     env.WVIC_DATA.get(`last_synced:${dam}`),
+    env.WVIC_DATA.get(`daily:${dam}`),
   ]);
 
   const body = JSON.stringify({
     readings: readingsJson ? JSON.parse(readingsJson) : [],
     last_synced: lastSynced || null,
+    daily: dailyJson ? JSON.parse(dailyJson) : [],
   });
 
   return new Response(body, {

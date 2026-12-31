@@ -67,7 +67,7 @@ const today = new Date();
 
 <main id="main">
 
-  <p class="as-of">WVIC data as of <span id="as-of-time">&mdash;</span></p>
+  <p class="as-of">WVIC data as of <span id="as-of-time">&mdash;</span> &middot; All times are Central time (CT)</p>
 
   <div class="level-alert" id="level-alert" role="alert" hidden>
     <span class="level-alert-icon" aria-hidden="true">&#9888;</span>
@@ -112,12 +112,13 @@ const today = new Date();
       <div class="balance-hero-text">
         <p class="balance-hero-label" id="trend-label">Loading&hellip;</p>
         <p class="balance-hero-value"><span id="value-net-flow">&mdash;</span><span class="gauge-unit">cfs net</span></p>
+        <p class="balance-hero-label" id="balance-period"></p>
       </div>
     </div>
 
     <div class="flow-bars">
       <div class="flow-bar-row">
-        <span class="flow-bar-label">Inflow <span class="flow-bar-sublabel">(Willow release)</span></span>
+        <span class="flow-bar-label">Inflow <span class="flow-bar-sublabel">(estimated)</span></span>
         <div class="flow-bar-track"><div class="flow-bar-fill inflow" id="bar-inflow"></div></div>
         <span class="flow-bar-value" id="value-inflow">&mdash;</span>
       </div>
@@ -131,17 +132,17 @@ const today = new Date();
     <p class="balance-summary" id="balance-summary">&mdash;</p>
 
     <div class="sparkline-block">
-      <p class="sparkline-label">Net flow, last 7 days <span class="sparkline-hint">(above the line = gaining, below = losing)</span></p>
+      <p class="sparkline-label">Net flow, last 30 days <span class="sparkline-hint">(weekly average; above the line = gaining, below = losing)</span></p>
       <div class="sparkline-frame">
         <canvas id="chart-netflow" height="64"></canvas>
       </div>
     </div>
 
     <p class="balance-caveat">
-      Inflow data only reflects Willow Reservoir's release dam upstream &mdash;
-      it doesn't account for other tributaries, precipitation, evaporation, or
-      travel time between the two dams. Treat as directional guidance, not a
-      precise forecast.
+      WVIC doesn't publish inflow, so it's estimated from the daily change in
+      the lake's storage volume plus what was released. It covers everything
+      that adds or removes water &mdash; upstream dams, tributaries, rain and
+      evaporation. Treat as directional guidance, not a precise measurement.
     </p>
   </section>
 
@@ -222,7 +223,7 @@ const today = new Date();
       <table id="readings-table">
         <thead>
           <tr>
-            <th>Date &amp; Time</th>
+            <th>Date &amp; Time (CT)</th>
             <th>Head Level</th>
             <th>Gate Flow</th>
             <th>Below Max</th>

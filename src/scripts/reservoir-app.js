@@ -26,6 +26,7 @@ const state = {
   activeDam: "rice",
   range: "7",
   data: {}, // dam key -> array of row objects
+  daily: {}, // dam key -> array of once-a-day records
   lastSynced: {}, // dam key -> Date | null (when we last successfully reached WVIC)
 };
 
@@ -38,13 +39,41 @@ function toNumber(v) {
   return Number.isNaN(n) ? null : n;
 }
 
-// Source datetimes look like "07/24/2026 20:00" (site's local time, no TZ).
+// Every time on this page is shown in Central time (where the dams are),
+// regardless of the visitor's own timezone.
+//
+// Source datetimes look like "07/24/2026 20:00" -- Central wall-clock time,
+// no TZ. They're parsed into Dates whose *local* fields hold that Central
+// time, so formatting and chart axes show Central without conversion. That
+// means they aren't true instants: compare them with centralNow(), never
+// with Date.now().
 function parseSiteDatetime(s) {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/.exec(s || "");
   if (!m) return null;
   const [, mo, d, y, h, mi] = m;
   return new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi));
 }
+
+// Daily records are keyed by plain dates like "2026-12-30".
+function parseSiteDay(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+const CENTRAL_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Chicago",
+  year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+// Converts a true instant to the same Central wall-clock form as the readings.
+function toCentral(instant) {
+  const p = {};
+  for (const { type, value } of CENTRAL_FORMAT.formatToParts(instant)) p[type] = value;
+  return parseSiteDatetime(`${p.month}/${p.day}/${p.year} ${p.hour}:${p.minute}`);
+}
+
+const centralNow = () => toCentral(new Date()).getTime();
 
 // ---------------------------------------------------------------
 // Data loading
@@ -76,9 +105,18 @@ async function loadDam(key) {
     .filter((r) => r.datetime !== null)
     .sort((a, b) => a.datetime - b.datetime);
 
+  const daily = (raw.daily || [])
+    .map((r) => ({
+      date: parseSiteDay(r.date),
+      storage: toNumber(r.storage_mcf),
+      outflow: toNumber(r.outflow_cfs),
+    }))
+    .filter((r) => r.date !== null)
+    .sort((a, b) => a.date - b.date);
+
   const lastSynced = raw.last_synced ? new Date(raw.last_synced) : null;
 
-  return { rows, lastSynced };
+  return { rows, daily, lastSynced };
 }
 
 async function loadAll() {
@@ -89,6 +127,7 @@ async function loadAll() {
     const r = results[idx];
     if (r.status === "fulfilled") {
       state.data[k] = r.value.rows;
+      state.daily[k] = r.value.daily;
       state.lastSynced[k] = r.value.lastSynced;
     } else {
       console.error(`[reservoir-gauge] failed to load ${k}:`, r.reason);
@@ -104,11 +143,13 @@ const fmt1 = (n) => (n === null || n === undefined ? "\u2014" : n.toFixed(1));
 const fmt2 = (n) => (n === null || n === undefined ? "\u2014" : n.toFixed(2));
 const fmt0 = (n) => (n === null || n === undefined ? "\u2014" : Math.round(n).toString());
 
+// Expects a Central wall-clock Date (a reading's datetime, or toCentral(...)).
 function fmtDateTime(d) {
   if (!d) return "\u2014";
-  return d.toLocaleString(undefined, {
+  const text = d.toLocaleString(undefined, {
     month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   });
+  return `${text} CT`;
 }
 
 function fmtTableDate(d) {
@@ -126,7 +167,7 @@ function filteredRows(key) {
   const rows = state.data[key] || [];
   if (state.range === "all") return rows;
   const days = Number(state.range);
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const cutoff = centralNow() - days * 24 * 60 * 60 * 1000;
   return rows.filter((r) => r.datetime.getTime() >= cutoff);
 }
 
@@ -435,87 +476,84 @@ function renderGauges(key) {
   const age = Date.now() - syncedAt.getTime();
   if (age > SYNC_STALE_AFTER_MS) {
     dot.classList.add("is-stale");
-    label.textContent = `Last synced ${fmtDateTime(syncedAt)} — may be stuck`;
+    label.textContent = `Last synced ${fmtDateTime(toCentral(syncedAt))} — may be stuck`;
   } else {
     dot.classList.remove("is-stale");
-    label.textContent = `Synced ${fmtDateTime(syncedAt)}`;
+    label.textContent = `Synced ${fmtDateTime(toCentral(syncedAt))}`;
   }
 }
 
 // ---------------------------------------------------------------
-// Flow balance (Rice only -- Willow's release is Rice's inflow;
-// there's no equivalent upstream data to do this for Willow itself)
+// Flow balance
+//
+// WVIC doesn't publish inflow, but it does publish each lake's storage
+// volume once a day. Whatever came in either went out through the gates
+// or stayed in the lake, so:
+//
+//   inflow = outflow + change in storage
+//
+// Storage is derived from a lake level rounded to 0.01 ft, which makes any
+// single day noisy, so everything here is averaged over a week.
 // ---------------------------------------------------------------
 
-const FLOW_DEADBAND_CFS = 1; // ignore differences smaller than this as "steady"
+const FLOW_DEADBAND_CFS = 10; // ignore differences smaller than this as "steady"
+const BALANCE_WINDOW_DAYS = 7;
+const BALANCE_MIN_DAYS = 3; // don't estimate from less history than this
+const NET_FLOW_HISTORY_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CFS_PER_MCF_PER_DAY = 1e6 / 86400; // million cubic ft per day -> cubic ft per second
 
-function computeFlowBalance() {
-  const riceRows = state.data.rice || [];
-  const willowRows = state.data.willow || [];
-  if (riceRows.length === 0 || willowRows.length === 0) return null;
+const daysBetween = (a, b) => Math.round((b.getTime() - a.getTime()) / DAY_MS);
 
-  const riceLatest = riceRows[riceRows.length - 1];
+// Average flows over the window ending at rows[endIdx], or null if there
+// isn't enough history. `rows` is daily rows with storage, oldest first.
+function balanceEndingAt(rows, endIdx) {
+  const end = rows[endIdx];
+  const window = rows
+    .slice(0, endIdx + 1)
+    .filter((r) => daysBetween(r.date, end.date) <= BALANCE_WINDOW_DAYS);
+  const start = window[0];
+  const days = daysBetween(start.date, end.date);
+  const outflows = window.slice(1).map((r) => r.outflow).filter((v) => v !== null);
+  if (days < BALANCE_MIN_DAYS || outflows.length === 0) return null;
 
-  // Willow's release becomes Rice's inflow. Match the most recent Willow
-  // reading at or before Rice's latest timestamp (both are scraped in the
-  // same hourly run, so these normally line up to the same hour; this
-  // just guards against the rare case where one dam's page hadn't
-  // updated yet at scrape time).
-  let willowMatch = null;
-  for (let i = willowRows.length - 1; i >= 0; i--) {
-    if (willowRows[i].datetime <= riceLatest.datetime) {
-      willowMatch = willowRows[i];
-      break;
-    }
-  }
-  if (!willowMatch) willowMatch = willowRows[willowRows.length - 1];
+  const outflow = outflows.reduce((sum, v) => sum + v, 0) / outflows.length;
+  const netFlow = ((end.storage - start.storage) / days) * CFS_PER_MCF_PER_DAY;
+  return { date: end.date, days, outflow, netFlow, inflow: outflow + netFlow };
+}
 
-  const inflow = willowMatch.gate_flow;
-  const outflow = riceLatest.gate_flow;
-  if (inflow === null || outflow === null) return null;
+function dailyRowsWithStorage(key) {
+  return (state.daily[key] || []).filter((r) => r.storage !== null);
+}
 
-  const netFlow = inflow - outflow; // positive = gaining water, negative = losing
-  const pctDiff = inflow !== 0 ? ((outflow - inflow) / inflow) * 100 : null;
+function computeFlowBalance(key) {
+  const rows = dailyRowsWithStorage(key);
+  const balance = rows.length > 0 ? balanceEndingAt(rows, rows.length - 1) : null;
+  if (!balance) return null;
 
+  const { inflow, outflow, netFlow } = balance;
   let trend = "steady";
   if (Math.abs(netFlow) >= FLOW_DEADBAND_CFS) {
     trend = netFlow > 0 ? "rising" : "falling";
   }
-
-  return {
-    inflow,
-    outflow,
-    netFlow,
-    pctDiff,
-    trend,
-    inflowTime: willowMatch.datetime,
-    outflowTime: riceLatest.datetime,
-  };
+  // "X is N% higher than Y", so N is relative to the smaller of the two.
+  const smaller = Math.min(inflow, outflow);
+  const pctDiff = smaller > 0 ? ((outflow - inflow) / smaller) * 100 : null;
+  return { ...balance, pctDiff, trend };
 }
 
-function computeNetFlowSeries(days) {
-  const riceRows = state.data.rice || [];
-  const willowRows = state.data.willow || [];
-  if (riceRows.length === 0 || willowRows.length === 0) return [];
-
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-  const relevant = riceRows.filter((r) => r.datetime.getTime() >= cutoff);
-
-  let wi = 0; // both arrays are sorted ascending by datetime
-  const series = [];
-  for (const r of relevant) {
-    while (wi + 1 < willowRows.length && willowRows[wi + 1].datetime <= r.datetime) wi++;
-    const w = willowRows[wi];
-    if (!w || w.datetime > r.datetime) continue;
-    if (r.gate_flow === null || w.gate_flow === null) continue;
-    series.push({ x: r.datetime, y: w.gate_flow - r.gate_flow });
-  }
-  return series;
+function computeNetFlowSeries(key) {
+  const rows = dailyRowsWithStorage(key);
+  const cutoff = centralNow() - NET_FLOW_HISTORY_DAYS * DAY_MS;
+  return rows
+    .map((r, i) => (r.date.getTime() >= cutoff ? balanceEndingAt(rows, i) : null))
+    .filter((b) => b !== null)
+    .map((b) => ({ x: b.date, y: b.netFlow }));
 }
 
 let netFlowChart = null;
 
-function renderNetFlowSparkline() {
+function renderNetFlowSparkline(key) {
   const canvas = document.getElementById("chart-netflow");
   if (!canvas) return;
 
@@ -524,7 +562,7 @@ function renderNetFlowSparkline() {
     netFlowChart = null;
   }
 
-  const series = computeNetFlowSeries(7);
+  const series = computeNetFlowSeries(key);
   if (series.length < 2) return; // not enough points to draw a meaningful line
 
   const moss = "#4B7F52";
@@ -543,7 +581,7 @@ function renderNetFlowSparkline() {
           tension: 0.2,
           fill: { target: { value: 0 } },
           segment: {
-            borderColor: (c) => (bothPositive(c) ? moss : bothNegative(c) ? rust : undefined),
+            borderColor: (c) => (bothPositive(c) ? moss : bothNegative(c) ? rust : "#4C625F"),
             backgroundColor: (c) => (bothPositive(c) ? moss + "26" : rust + "26"),
           },
         },
@@ -562,16 +600,8 @@ function renderNetFlowSparkline() {
   });
 }
 
-function renderFlowBalance() {
-  const panel = document.getElementById("flow-balance-panel");
-
-  // Native `hidden` attribute rather than a CSS class -- avoids any
-  // dependency on stylesheet load order/specificity for something this
-  // important to actually hide.
-  panel.hidden = state.activeDam !== "rice";
-  if (panel.hidden) return;
-
-  const fb = computeFlowBalance();
+function renderFlowBalance(key) {
+  const fb = computeFlowBalance(key);
   const icon = document.getElementById("trend-icon");
   const trendLabel = document.getElementById("trend-label");
   icon.classList.remove("rising", "falling", "steady");
@@ -586,20 +616,21 @@ function renderFlowBalance() {
     document.getElementById("value-outflow-balance").textContent = "\u2014";
     document.getElementById("balance-summary").textContent =
       "Not enough data yet to compare inflow and outflow.";
-    renderNetFlowSparkline();
+    document.getElementById("balance-period").textContent = "";
+    renderNetFlowSparkline(key);
     return;
   }
 
   const maxVal = Math.max(fb.inflow, fb.outflow, 1);
-  document.getElementById("bar-inflow").style.width = `${(fb.inflow / maxVal) * 100}%`;
+  document.getElementById("bar-inflow").style.width = `${(Math.max(fb.inflow, 0) / maxVal) * 100}%`;
   document.getElementById("bar-outflow").style.width = `${(fb.outflow / maxVal) * 100}%`;
   document.getElementById("value-inflow").textContent = `${fmt0(fb.inflow)} cfs`;
   document.getElementById("value-outflow-balance").textContent = `${fmt0(fb.outflow)} cfs`;
 
   const trendMeta = {
-    rising: { arrow: "\u25B2", label: "Level rising" },
-    falling: { arrow: "\u25BC", label: "Level falling" },
-    steady: { arrow: "\u25CF", label: "Level steady" },
+    rising: { arrow: "\u25B2", label: "Gaining water" },
+    falling: { arrow: "\u25BC", label: "Losing water" },
+    steady: { arrow: "\u25CF", label: "Holding steady" },
   }[fb.trend];
   icon.classList.add(fb.trend);
   icon.textContent = trendMeta.arrow;
@@ -608,16 +639,22 @@ function renderFlowBalance() {
   const netSign = fb.netFlow >= 0 ? "+" : "\u2212";
   document.getElementById("value-net-flow").textContent = `${netSign}${fmt0(Math.abs(fb.netFlow))}`;
 
-  let pctText = "Inflow and outflow are matched";
-  if (fb.pctDiff !== null && Math.abs(fb.netFlow) >= FLOW_DEADBAND_CFS) {
+  let pctText = "Inflow and outflow are about even";
+  if (fb.trend !== "steady") {
+    pctText = fb.netFlow > 0 ? "More water is coming in than going out" : "More water is going out than coming in";
+  }
+  if (fb.pctDiff !== null && fb.trend !== "steady") {
     pctText =
       fb.pctDiff > 0
         ? `Outflow is ${fmt1(Math.abs(fb.pctDiff))}% higher than inflow`
         : `Inflow is ${fmt1(Math.abs(fb.pctDiff))}% higher than outflow`;
   }
   document.getElementById("balance-summary").textContent = pctText;
+  document.getElementById("balance-period").textContent = `Average over the ${fb.days} days ending ${fb.date.toLocaleString(
+    undefined, { month: "short", day: "numeric" }
+  )}`;
 
-  renderNetFlowSparkline();
+  renderNetFlowSparkline(key);
 }
 
 function renderTable(key) {
@@ -779,7 +816,7 @@ function renderCharts(key) {
 function renderAll() {
   renderGauges(state.activeDam);
   renderTrendForecastPanel(state.activeDam);
-  renderFlowBalance();
+  renderFlowBalance(state.activeDam);
   renderCharts(state.activeDam);
   renderTable(state.activeDam);
 }
