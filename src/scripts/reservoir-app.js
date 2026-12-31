@@ -50,8 +50,8 @@ import {
 } from "./reservoir-data.js";
 
 const SOURCES = {
-  rice: { label: "Rice Reservoir", color: "#2C6E7F" },
-  willow: { label: "Willow Reservoir", color: "#4B7F52" },
+  rice: { label: "Rice Reservoir", color: "river" },
+  willow: { label: "Willow Reservoir", color: "moss" },
 };
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000; // re-check the API every 5 minutes
@@ -68,6 +68,23 @@ const state = {
   daily: {}, // dam key -> array of once-a-day records
   lastSynced: {}, // dam key -> Date | null (when we last successfully reached WVIC)
 };
+
+// Chart colors come from the variables in reservoir.css, so they follow its
+// light and dark themes. Keep those as 6-digit hex: charts append an opacity.
+let colors = readColors();
+
+function readColors() {
+  const styles = getComputedStyle(document.documentElement);
+  const read = (name) => styles.getPropertyValue(name).trim();
+  return {
+    river: read("--river"),
+    moss: read("--moss"),
+    brass: read("--brass"),
+    rust: read("--rust"),
+    text: read("--ink-soft"),
+    grid: read("--chart-grid"),
+  };
+}
 
 let summaryChart = null;
 let riverChart = null;
@@ -302,9 +319,9 @@ function renderSummaryChart(key, summary) {
     .filter((r) => r.datetime.getTime() >= startMs && r.head_level !== null)
     .map((r) => ({ x: r.datetime, y: level + (r.trend_level - latest.trend_level) }));
   const now = { x: latest.datetime, y: level };
-  const color = SOURCES[key].color;
-  const brass = "#B5793C";
-  const tickColor = "#4C625F";
+  const color = colors[SOURCES[key].color];
+  const { brass } = colors;
+  const tickColor = colors.text;
   const font = { family: "'IBM Plex Mono', monospace", size: 11 };
 
   const datasets = [
@@ -368,12 +385,12 @@ function renderSummaryChart(key, summary) {
           min: startMs,
           max: prediction ? prediction.date.getTime() : latest.datetime.getTime(),
           time: { unit: "day" },
-          grid: { color: "rgba(22,50,58,0.08)" },
+          grid: { color: colors.grid },
           ticks: { color: tickColor, font, maxRotation: 0, autoSkipPadding: 12 },
         },
         y: {
           grace: "10%",
-          grid: { color: "rgba(22,50,58,0.08)" },
+          grid: { color: colors.grid },
           ticks: { color: tickColor, font, maxTicksLimit: 6, callback: fmtAxisFeet },
           title: { display: true, text: "ft below full", color: tickColor, font },
         },
@@ -501,8 +518,7 @@ function renderNetFlowSparkline(key) {
   const series = computeNetFlowSeries(key);
   if (series.length < 2) return; // not enough points to draw a meaningful line
 
-  const moss = "#4B7F52";
-  const rust = "#A13D2E";
+  const { moss, rust, text } = colors;
   const bothPositive = (c) => c.p0.parsed.y >= 0 && c.p1.parsed.y >= 0;
   const bothNegative = (c) => c.p0.parsed.y < 0 && c.p1.parsed.y < 0;
 
@@ -517,7 +533,7 @@ function renderNetFlowSparkline(key) {
           tension: 0.2,
           fill: { target: { value: 0 } },
           segment: {
-            borderColor: (c) => (bothPositive(c) ? moss : bothNegative(c) ? rust : "#4C625F"),
+            borderColor: (c) => (bothPositive(c) ? moss : bothNegative(c) ? rust : text),
             backgroundColor: (c) => (bothPositive(c) ? moss + "26" : rust + "26"),
           },
         },
@@ -601,7 +617,7 @@ const phoneLayout = window.matchMedia("(max-width: 640px)");
 
 function renderCharts(key) {
   const rows = filteredRows(key);
-  const color = SOURCES[key].color;
+  const color = colors[SOURCES[key].color];
   const labels = rows.map((r) => r.datetime);
 
   const levelCtx = document.getElementById("chart-level").getContext("2d");
@@ -616,8 +632,8 @@ function renderCharts(key) {
   // its row opens (see wireRows).
   const isOpen = (ctx) => ctx.canvas.closest("details").open;
 
-  const gridColor = "rgba(22,50,58,0.08)";
-  const tickColor = "#4C625F";
+  const gridColor = colors.grid;
+  const tickColor = colors.text;
   const fontFamily = "'IBM Plex Mono', monospace";
 
   if (isOpen(levelCtx)) levelChart = new Chart(levelCtx, {
@@ -635,8 +651,8 @@ function renderCharts(key) {
           // the water level itself, not framed around the max line.
           label: "Water Level (ft below full)",
           data: rows.map((r) => (r.feet_below_maximum === null ? null : -r.feet_below_maximum)),
-          borderColor: "#B5793C",
-          backgroundColor: "#B5793C22",
+          borderColor: colors.brass,
+          backgroundColor: colors.brass + "22",
           borderWidth: 2,
           pointRadius: 0,
           tension: 0.15,
@@ -712,8 +728,8 @@ function renderCharts(key) {
         {
           label: "Gate Flow (cfs)",
           data: rows.map((r) => r.gate_flow),
-          borderColor: "#B5793C",
-          backgroundColor: "#B5793C22",
+          borderColor: colors.brass,
+          backgroundColor: colors.brass + "22",
           borderWidth: 2,
           stepped: true,
           pointRadius: 0,
@@ -821,8 +837,8 @@ function renderRiverChart(rows) {
     return r;
   });
   const line = (field) => drawn.map((r) => ({ x: r.date, y: r[field] }));
-  const brass = "#B5793C";
-  const tickColor = "#4C625F";
+  const { brass } = colors;
+  const tickColor = colors.text;
   const font = { family: "'IBM Plex Mono', monospace", size: 10 };
   const edge = { borderWidth: 0, pointRadius: 0, pointHitRadius: 0, backgroundColor: brass + "2E" };
 
@@ -830,7 +846,7 @@ function renderRiverChart(rows) {
     type: "line",
     data: {
       datasets: [
-        { label: "River flow", data: line("flow"), borderColor: "#2C6E7F", backgroundColor: "#2C6E7F", borderWidth: 2, pointRadius: 0, tension: 0.15 },
+        { label: "River flow", data: line("flow"), borderColor: colors.river, backgroundColor: colors.river, borderWidth: 2, pointRadius: 0, tension: 0.15 },
         { label: "Target", data: line("target"), borderColor: brass, backgroundColor: brass, borderWidth: 1.5, borderDash: [6, 5], pointRadius: 0 },
         { ...edge, label: "range", data: line("upper"), fill: false },
         { ...edge, label: "range", data: line("lower"), fill: "-1" },
@@ -856,12 +872,12 @@ function renderRiverChart(rows) {
         x: {
           type: "time",
           time: { unit: "week", displayFormats: { week: "MMM d" } },
-          grid: { color: "rgba(22,50,58,0.08)" },
+          grid: { color: colors.grid },
           ticks: { color: tickColor, font, maxRotation: 0, maxTicksLimit: phoneLayout.matches ? 3 : 11 },
         },
         y: {
           beginAtZero: true,
-          grid: { color: "rgba(22,50,58,0.08)" },
+          grid: { color: colors.grid },
           ticks: { color: tickColor, font, maxTicksLimit: 6 },
           title: { display: true, text: "cfs", color: tickColor, font },
         },
@@ -1042,6 +1058,13 @@ function wirePhoneLayout() {
   });
 }
 
+function wireTheme() {
+  document.addEventListener("reservoir-theme", () => {
+    colors = readColors();
+    renderAll();
+  });
+}
+
 function wireRangeToggle() {
   document.querySelectorAll(".range-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1069,6 +1092,7 @@ async function init() {
   wireTabs();
   wireRangeToggle();
   wirePhoneLayout();
+  wireTheme();
   wireRows();
   markNewSections();
   try {

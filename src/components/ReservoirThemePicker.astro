@@ -1,0 +1,20 @@
+---
+// Theme menu; needs ReservoirTheme in <head>. Styled in reservoir.css.
+---
+
+<label class="theme-picker">
+  Theme
+  <select id="theme-choice">
+    <option value="auto">Auto</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
+</label>
+
+<script>
+  const select = document.getElementById("theme-choice");
+  const sync = () => { select.value = document.documentElement.dataset.themeChoice; };
+  sync();
+  document.addEventListener("reservoir-theme", sync);
+  select.addEventListener("change", () => window.setReservoirTheme(select.value));
+</script>

@@ -1,0 +1,44 @@
+---
+// Goes in <head>, after any theme-color tag. Sets data-theme ("light" or
+// "dark") on <html> before anything is drawn, so the page never flashes the
+// wrong colors. The visitor's choice is shared by both reservoir pages; with
+// none saved, it follows the device. The menu, ReservoirThemePicker, is only
+// on the full page.
+---
+
+<script is:inline>
+  (() => {
+    const KEY = "reservoir-theme";
+    const root = document.documentElement;
+    const deviceDark = matchMedia("(prefers-color-scheme: dark)");
+    let unsaved = null; // the choice for this visit, if storage is blocked
+
+    function savedChoice() {
+      let choice = unsaved;
+      try { choice = localStorage.getItem(KEY); } catch {}
+      return choice === "light" || choice === "dark" ? choice : "auto";
+    }
+
+    function apply() {
+      const choice = savedChoice();
+      const theme = choice === "auto" ? (deviceDark.matches ? "dark" : "light") : choice;
+      if (root.dataset.theme === theme && root.dataset.themeChoice === choice) return;
+      root.dataset.theme = theme;
+      root.dataset.themeChoice = choice;
+      const bar = document.querySelector('meta[name="theme-color"][data-dark]');
+      if (bar) bar.content = bar.dataset[theme];
+      document.dispatchEvent(new Event("reservoir-theme"));
+    }
+
+    window.setReservoirTheme = (choice) => {
+      unsaved = choice;
+      try { localStorage.setItem(KEY, choice); } catch {}
+      apply();
+    };
+
+    apply();
+    deviceDark.addEventListener("change", apply);
+    addEventListener("storage", apply); // changed in another tab
+    addEventListener("pageshow", apply); // changed on the other page, then Back
+  })();
+</script>

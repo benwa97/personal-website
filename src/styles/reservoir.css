@@ -24,6 +24,16 @@
   --brass:      #B5793C;  /* gate flow / freeboard accent */
   --brass-dim:  rgba(181, 121, 60, 0.16);
   --rust:       #A13D2E;  /* low-storage warning accent, used sparingly */
+  --rust-dim:   rgba(161, 61, 46, 0.09);
+  --brass-text: #8A5521;  /* --brass, darkened for contrast */
+
+  --header:      #16323A; /* the header is dark in both themes */
+  --header-text: #EAEFE8;
+  --row-line:    rgba(203, 213, 204, 0.6);
+  --hover:       rgba(22, 50, 58, 0.04);
+  --chart-grid:  rgba(22, 50, 58, 0.08);
+
+  color-scheme: light;
 
   --font-display: "Fraunces", Georgia, serif;
   --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -31,6 +41,34 @@
 
   --radius: 10px;
   --shadow-plate: 0 1px 0 rgba(22,50,58,0.06), 0 8px 20px -12px rgba(22,50,58,0.35);
+}
+
+/* data-theme is set by ReservoirTheme.astro. Same names, so the rest of
+   this file and the charts (see readColors in reservoir-app.js) just work. */
+:root[data-theme="dark"] {
+  --ink:        #EDF2EC;
+  --ink-soft:   #A9BDBC;
+  --paper:      #0B1A1F;
+  --panel:      #12262C;
+  --panel-line: #2B4248;
+  --grid:       #1D343A;
+
+  --river:      #6FB3C2;
+  --river-dim:  rgba(111, 179, 194, 0.16);
+  --moss:       #8FD694;
+  --moss-dim:   rgba(143, 214, 148, 0.16);
+  --brass:      #D9A066;
+  --brass-dim:  rgba(217, 160, 102, 0.18);
+  --rust:       #F0917F;
+  --rust-dim:   rgba(240, 145, 127, 0.12);
+  --brass-text: #E3B07A;
+
+  --row-line:   rgba(43, 66, 72, 0.7);
+  --hover:      rgba(237, 242, 236, 0.06);
+  --chart-grid: rgba(237, 242, 236, 0.09);
+
+  --shadow-plate: none;
+  color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -76,8 +114,8 @@ a { color: var(--river); }
 .site-header {
   position: relative;
   z-index: 1;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--header);
+  color: var(--header-text);
   padding: 28px 24px 0;
 }
 
@@ -153,10 +191,10 @@ a { color: var(--river); }
   transition: color var(--transition-base), border-color var(--transition-base);
 }
 
-.dam-tab:hover { color: var(--paper); }
+.dam-tab:hover { color: var(--header-text); }
 
 .dam-tab[aria-selected="true"] {
-  color: var(--paper);
+  color: var(--header-text);
   border-bottom-color: var(--brass);
 }
 
@@ -219,7 +257,7 @@ body:has(#tab-willow[aria-selected="true"]) .display-link { visibility: hidden; 
 .summary-value.rising { color: var(--moss); }
 .summary-value.falling { color: var(--rust); }
 .summary-value.steady { color: var(--river); }
-.summary-value.prediction { color: #8A5521; } /* --brass, darkened for contrast */
+.summary-value.prediction { color: var(--brass-text); }
 .summary-value.is-over { color: var(--rust); }
 
 .summary-detail {
@@ -265,7 +303,7 @@ body:has(#tab-willow[aria-selected="true"]) .display-link { visibility: hidden; 
   margin: 0 0 20px;
   padding: 12px 16px;
   border-radius: var(--radius);
-  background: rgba(161, 61, 46, 0.1);
+  background: var(--rust-dim);
   border: 1px solid rgba(161, 61, 46, 0.35);
   color: var(--rust);
   font-family: var(--font-mono);
@@ -406,7 +444,7 @@ body:has(#tab-willow[aria-selected="true"]) .display-link { visibility: hidden; 
   margin: 0 0 14px;
   padding: 10px 12px;
   border-left: 3px solid var(--rust);
-  background: rgba(161, 61, 46, 0.08);
+  background: var(--rust-dim);
   font-size: 14px;
   font-weight: 600;
 }
@@ -498,7 +536,7 @@ body:has(#tab-willow[aria-selected="true"]) .display-link { visibility: hidden; 
   transition: background var(--transition-base), color var(--transition-base);
 }
 .range-btn:first-child { border-left: none; }
-.range-btn:hover { background: rgba(22,50,58,0.04); }
+.range-btn:hover { background: var(--hover); }
 .range-btn.is-active {
   background: var(--ink);
   color: var(--paper);
@@ -539,13 +577,13 @@ thead th {
 
 tbody td {
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(203, 213, 204, 0.6);
+  border-bottom: 1px solid var(--row-line);
   color: var(--ink);
   white-space: nowrap;
 }
 
 tbody tr:last-child td { border-bottom: none; }
-tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
+tbody tr:hover { background: var(--hover); }
 
 .empty-row { color: var(--ink-soft); font-family: var(--font-body); }
 
@@ -562,6 +600,18 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
   font-size: 12.5px;
   color: var(--ink-soft);
   line-height: 1.6;
+}
+
+.theme-picker { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 14px; }
+.theme-picker select {
+  padding: 8px 10px;
+  border: 1px solid var(--panel-line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* iPhones zoom in on anything smaller */
+  cursor: pointer;
 }
 
 .site-footer .disclaimer {
@@ -623,7 +673,7 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
     overflow: hidden;
   }
   .dam-tab { margin: 0; padding: 11px 13px; border: none; font-size: 13.5px; white-space: nowrap; }
-  .dam-tab[aria-selected="true"] { background: var(--paper); color: var(--ink); }
+  .dam-tab[aria-selected="true"] { background: var(--header-text); color: var(--header); }
 
   main { padding: 12px 12px 32px; }
 

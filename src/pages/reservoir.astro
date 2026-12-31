@@ -16,6 +16,8 @@
 
 import "../styles/reservoir.css";
 import ReservoirNote from "../components/ReservoirNote.astro";
+import ReservoirTheme from "../components/ReservoirTheme.astro";
+import ReservoirThemePicker from "../components/ReservoirThemePicker.astro";
 
 const today = new Date();
 
@@ -33,8 +35,9 @@ const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!-- Phone status bar color. Keep in step with --ink, the header background. -->
+  <!-- Phone status bar color. Keep in step with --header in reservoir.css. -->
   <meta name="theme-color" content="#16323A">
+  <ReservoirTheme />
   <title>{title}</title>
   <meta name="description" content={description}>
 
@@ -318,6 +321,7 @@ const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
 </main>
 
 <footer class="site-footer">
+  <ReservoirThemePicker />
   <p>
     Lake data from
     <a href="https://wvic.com/data-and-reports" target="_blank" rel="noopener">wvic.com</a>.

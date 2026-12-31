@@ -20,18 +20,16 @@
   :root { --screen: 100dvh; }
 }
 
-/* Follows the device's light or dark setting. Light matches the reservoir
+/* data-theme is set by ReservoirTheme.astro. Light matches the reservoir
    page, with the trend colors darkened to stay readable at small sizes. */
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #EAEFE8;
-    --text: #16323A;
-    --soft: #4C625F;
-    --line: #CBD5CC;
-    --rising: #3B6B42;
-    --falling: #8F5420;
-    color-scheme: light;
-  }
+:root[data-theme="light"] {
+  --bg: #EAEFE8;
+  --text: #16323A;
+  --soft: #4C625F;
+  --line: #CBD5CC;
+  --rising: #3B6B42;
+  --falling: #8F5420;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; margin: 0; }
