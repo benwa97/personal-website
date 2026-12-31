@@ -1,15 +1,37 @@
 /* Big-number lake display. Everything is sized from the screen so it fills
    any tablet and never scrolls. --u is 1% of the limiting dimension of a
-   16:10 landscape screen; portrait resets it below. */
+   16:10 landscape screen; portrait resets it below. --visible is the height
+   left after browser bars, camera cutouts and home bars. */
 
 :root {
-  --u: min(1vw, 1.6vh);
+  --screen: 100vh;
+  --visible: calc(var(--screen) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  --u: min(1vw, 0.016 * var(--visible));
   --bg: #0B1A1F;
   --text: #F4F7F2;
   --soft: #A9BDBC;
   --line: #2B4248;
   --rising: #8FD694;
   --falling: #F2B36B;
+  color-scheme: dark;
+}
+
+@supports (height: 100dvh) {
+  :root { --screen: 100dvh; }
+}
+
+/* Follows the device's light or dark setting. Light matches the reservoir
+   page, with the trend colors darkened to stay readable at small sizes. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #EAEFE8;
+    --text: #16323A;
+    --soft: #4C625F;
+    --line: #CBD5CC;
+    --rising: #3B6B42;
+    --falling: #8F5420;
+    color-scheme: light;
+  }
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -25,7 +47,12 @@ html, body {
 
 #display {
   height: 100%;
-  padding: calc(4 * var(--u)) calc(5 * var(--u));
+  /* Keeps clear of a phone's camera cutout and home bar, where it has them. */
+  padding:
+    max(4 * var(--u), env(safe-area-inset-top) + 8px)
+    max(5 * var(--u), env(safe-area-inset-right) + 8px)
+    max(4 * var(--u), env(safe-area-inset-bottom) + 8px)
+    max(5 * var(--u), env(safe-area-inset-left) + 8px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -80,7 +107,7 @@ header a:hover { color: var(--text); text-decoration: underline; }
 #conditions dd { font-size: calc(5 * var(--u)); font-weight: 600; white-space: nowrap; }
 
 @media (orientation: portrait) {
-  :root { --u: min(1.45vw, 0.85vh); }
+  :root { --u: min(1.45vw, 0.0085 * var(--visible)); }
   .level { flex-direction: column; align-items: flex-start; gap: calc(3 * var(--u)); }
   #level-unit { white-space: normal; }
 }

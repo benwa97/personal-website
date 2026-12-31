@@ -19,12 +19,14 @@ const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0B1A1F">
+  <!-- Keep in step with --bg in reservoir-display.css -->
+  <meta name="theme-color" content="#0B1A1F" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EAEFE8" media="(prefers-color-scheme: light)">
   <meta name="robots" content="noindex">
   <!-- Opens without browser bars when added to a home screen -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>{title}</title>
   <meta name="description" content={description}>
 

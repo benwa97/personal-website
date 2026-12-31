@@ -9,6 +9,7 @@ first. Covers the page (this repo) and the data collector
 ### Added
 - Big-number display of Rice at `/reservoir/display/`, for a tablet left running
   on a shelf. "Large view" and "Full details" links go between the two pages.
+  It follows the device's light or dark setting.
 - Link preview card for when the page is shared by text or on social media.
 - Logo in the phone header.
 
