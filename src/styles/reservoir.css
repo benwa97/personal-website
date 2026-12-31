@@ -369,15 +369,6 @@ main {
   white-space: nowrap;
 }
 
-.panel-period {
-  margin-left: 6px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--ink-soft);
-}
-
 .balance-summary {
   margin: 0;
   font-size: 14.5px;
@@ -405,16 +396,30 @@ main {
   box-shadow: var(--shadow-plate);
 }
 
-.panel-heading {
+/* Supporting sections: collapsible everywhere, but only start closed on phones. */
+.data-row > summary {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
+  align-items: baseline;
   gap: 10px;
+  cursor: pointer;
+  list-style: none;
 }
+.data-row > summary::-webkit-details-marker { display: none; }
+.data-row > summary::after {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border: solid var(--ink-soft);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.data-row[open] > summary::after { transform: rotate(-135deg); }
+.data-row[open] > summary { margin-bottom: 14px; }
 
-.panel-heading h2 {
+.data-row h2 {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 600;
@@ -422,8 +427,18 @@ main {
   color: var(--ink);
 }
 
+.row-fact {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.phone-only { display: none; }
+
 .range-toggle {
   display: flex;
+  width: max-content;
+  margin-bottom: 14px;
   border: 1px solid var(--panel-line);
   border-radius: 7px;
   overflow: hidden;
@@ -530,24 +545,87 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
 ------------------------------------------------------------------- */
 
 @media (max-width: 640px) {
-  .summary-panel { padding: 20px 18px 18px; }
-  .summary-answers { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .dam-tabs { gap: 0; }
-  .dam-tab { margin-right: 14px; font-size: 13.5px; white-space: nowrap; }
+  .wide-only, .tab-index, .brand-mark { display: none; }
+  .phone-only { display: revert; }
 
-  /* Keep headings to one line on phones. The tabs right below already name
-     both reservoirs, so the location line can drop them. */
-  .wide-only, .tab-index { display: none; }
-  .brand-text h1 { font-size: 26px; white-space: nowrap; }
-  .gauge-label { letter-spacing: 0.02em; }
+  /* Header: title and location on the left, Rice/Willow switch on the right.
+     The sync status only appears if something is wrong. */
+  .site-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 16px;
+  }
+  .header-inner { display: contents; }
+  .brand-text { display: flex; flex-direction: column-reverse; }
+  .brand-text h1 { font-size: 20px; line-height: 1.2; white-space: nowrap; }
+  .eyebrow { margin: 1px 0 0; font-size: 10.5px; }
+  .freshness { display: none; order: 3; flex-basis: 100%; padding: 0; font-size: 12px; }
+  .freshness:has(.is-stale) { display: flex; }
+
+  .dam-tabs {
+    gap: 0;
+    margin: 0;
+    border: 1px solid rgba(234, 239, 232, 0.35);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .dam-tab { margin: 0; padding: 11px 13px; border: none; font-size: 13.5px; white-space: nowrap; }
+  .dam-tab[aria-selected="true"] { background: var(--paper); color: var(--ink); }
+
+  main { padding: 12px 12px 32px; }
+
+  /* Summary: the level big, trend and prediction side by side under it. */
+  .summary-panel { padding: 16px 16px 12px; margin-bottom: 22px; }
+  .summary-answers { grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr); gap: 12px; margin-bottom: 12px; }
+  .summary-answers > :first-child {
+    grid-column: 1 / -1;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--panel-line);
+  }
+  .summary-value { font-size: 21px; }
+  #now-value { font-size: 44px; }
+  .summary-detail { margin-top: 3px; font-size: 12.5px; }
+  #now-detail { font-size: 14.5px; }
+  .gauge-label { margin-bottom: 4px; font-family: var(--font-body); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+  .summary-chart { height: 190px; margin-bottom: 0; }
+
+  /* Supporting sections: one card of tappable rows. */
+  .section-title { margin: 0 4px 10px; font-size: 18px; }
+  .data-rows {
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-plate);
+  }
+  .data-row { margin: 0; padding: 0 16px; background: none; border: none; border-radius: 0; box-shadow: none; }
+  .data-row + .data-row { border-top: 1px solid var(--panel-line); }
+  .data-row > summary { padding: 14px 0; white-space: nowrap; }
+  .data-row[open] { padding-bottom: 16px; }
+  .data-row[open] > summary { margin-bottom: 0; }
+  .data-row h2 { font-family: var(--font-body); font-size: 14.5px; }
+  .row-fact { margin-left: auto; font-family: var(--font-body); }
+  .data-row > summary:has(.row-fact)::after { margin-left: 0; }
   .flow-bar-row { grid-template-columns: 84px minmax(0, 1fr) 66px; gap: 10px; }
+}
+
+/* The smallest phones: same layout, slightly tighter. */
+@media (max-width: 359px) {
+  .site-header { padding: 12px; }
+  .brand-text h1 { font-size: 18px; }
+  .dam-tab { padding: 11px 10px; }
+  .summary-panel { padding: 14px 14px 12px; }
+  .summary-answers { column-gap: 8px; }
+  .summary-answers .gauge-label, .summary-detail { font-size: 12px; }
 }
 
 /* ------------------------------------------------------------------
    Focus visibility
 ------------------------------------------------------------------- */
 
-button:focus-visible, a:focus-visible {
+button:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 2px;
 }

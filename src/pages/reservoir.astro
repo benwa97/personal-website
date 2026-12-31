@@ -15,6 +15,7 @@
 // wvic-scraper-worker populates hourly.
 
 import "../styles/reservoir.css";
+import ReservoirNote from "../components/ReservoirNote.astro";
 
 const today = new Date();
 ---
@@ -57,17 +58,17 @@ const today = new Date();
 
   <nav class="dam-tabs" role="tablist" aria-label="Select reservoir">
     <button class="dam-tab" data-dam="rice" role="tab" aria-selected="true" id="tab-rice">
-      <span class="tab-index">01</span> Rice Reservoir
+      <span class="tab-index">01</span> Rice<span class="wide-only"> Reservoir</span>
     </button>
     <button class="dam-tab" data-dam="willow" role="tab" aria-selected="false" id="tab-willow">
-      <span class="tab-index">02</span> Willow Reservoir
+      <span class="tab-index">02</span> Willow<span class="wide-only"> Reservoir</span>
     </button>
   </nav>
 </header>
 
 <main id="main">
 
-  <p class="as-of">WVIC data as of <span id="as-of-time">&mdash;</span></p>
+  <p class="as-of wide-only">WVIC data as of <span id="as-of-time">&mdash;</span></p>
 
   <div class="level-alert" id="level-alert" role="alert" hidden>
     <span class="level-alert-icon" aria-hidden="true">&#9888;</span>
@@ -77,7 +78,7 @@ const today = new Date();
   <section class="summary-panel" aria-label="Current level, trend and prediction">
     <div class="summary-answers">
       <div>
-        <p class="gauge-label" id="now-label">Water level now</p>
+        <p class="gauge-label"><span id="now-label">Water level now</span><span class="phone-only" id="now-time"></span></p>
         <p class="summary-value" id="now-value">&mdash;</p>
         <p class="summary-detail" id="now-detail">&nbsp;</p>
       </div>
@@ -87,7 +88,7 @@ const today = new Date();
         <p class="summary-detail" id="trend-detail">&nbsp;</p>
       </div>
       <div>
-        <p class="gauge-label" id="prediction-label">If this continues</p>
+        <p class="gauge-label"><span id="prediction-day"></span><span class="wide-only" id="prediction-date"></span><span id="prediction-label">If this continues</span></p>
         <p class="summary-value prediction" id="prediction-value">&mdash;</p>
         <p class="summary-detail" id="prediction-detail">&nbsp;</p>
       </div>
@@ -95,96 +96,107 @@ const today = new Date();
     <div class="summary-chart">
       <canvas id="chart-summary" role="img" aria-label="Water level chart"></canvas>
     </div>
-    <p class="balance-caveat">
-      Solid line: measured. Dashed line: the past week's trend continued.
-      Shading: how far off these predictions usually are. Rain and changes at
-      the dam can shift the level at any time. &ldquo;Full&rdquo; is the highest
-      level WVIC is authorized to hold<span id="full-level"></span>.
-    </p>
+    <div class="wide-only"><ReservoirNote /></div>
   </section>
 
   <h2 class="section-title">The data behind it</h2>
 
-  <section class="chart-panel" aria-label="Current water level over time">
-    <div class="panel-heading">
-      <h2>Water Level History</h2>
+  <div class="data-rows">
+    <details class="chart-panel data-row" open>
+      <summary>
+        <h2>Level History</h2>
+        <span class="row-fact" id="fact-level"></span>
+      </summary>
       <div class="range-toggle" role="group" aria-label="Time range">
         <button data-range="7" class="range-btn">7d</button>
         <button data-range="30" class="range-btn is-active">30d</button>
         <button data-range="all" class="range-btn">All</button>
       </div>
-    </div>
-    <div class="chart-frame">
-      <canvas id="chart-level" height="280"></canvas>
-    </div>
-  </section>
-
-  <section class="balance-panel" id="flow-balance-panel" aria-label="Inflow and outflow over the past week">
-    <div class="panel-heading">
-      <h2>Inflow &amp; Outflow</h2>
-    </div>
-
-    <p class="balance-summary" id="balance-summary">&mdash;</p>
-
-    <div class="flow-bars">
-      <div class="flow-bar-row">
-        <span class="flow-bar-label">Avg inflow <span class="flow-bar-sublabel">(estimated)</span></span>
-        <div class="flow-bar-track"><div class="flow-bar-fill inflow" id="bar-inflow"></div></div>
-        <span class="flow-bar-value" id="value-inflow">&mdash;</span>
+      <div class="chart-frame">
+        <canvas id="chart-level" height="280"></canvas>
       </div>
-      <div class="flow-bar-row">
-        <span class="flow-bar-label">Avg outflow</span>
-        <div class="flow-bar-track"><div class="flow-bar-fill outflow" id="bar-outflow"></div></div>
-        <span class="flow-bar-value" id="value-outflow-balance">&mdash;</span>
+    </details>
+
+    <details class="balance-panel data-row" open>
+      <summary>
+        <h2>Inflow &amp; Outflow</h2>
+        <span class="row-fact" id="fact-balance"></span>
+      </summary>
+      <p class="balance-summary" id="balance-summary">&mdash;</p>
+
+      <div class="flow-bars">
+        <div class="flow-bar-row">
+          <span class="flow-bar-label">Avg inflow <span class="flow-bar-sublabel">(estimated)</span></span>
+          <div class="flow-bar-track"><div class="flow-bar-fill inflow" id="bar-inflow"></div></div>
+          <span class="flow-bar-value" id="value-inflow">&mdash;</span>
+        </div>
+        <div class="flow-bar-row">
+          <span class="flow-bar-label">Avg outflow</span>
+          <div class="flow-bar-track"><div class="flow-bar-fill outflow" id="bar-outflow"></div></div>
+          <span class="flow-bar-value" id="value-outflow-balance">&mdash;</span>
+        </div>
       </div>
-    </div>
 
-    <div class="sparkline-block">
-      <p class="sparkline-label">Net flow, last 30 days <span class="sparkline-hint">(weekly average; above the line = gaining, below = losing)</span></p>
-      <div class="sparkline-frame">
-        <canvas id="chart-netflow" height="64"></canvas>
+      <div class="sparkline-block">
+        <p class="sparkline-label">Net flow, last 30 days <span class="sparkline-hint">(weekly average; above the line = gaining, below = losing)</span></p>
+        <div class="sparkline-frame">
+          <canvas id="chart-netflow" height="64"></canvas>
+        </div>
       </div>
-    </div>
 
-    <p class="balance-caveat">
-      These are averages for the period, not current flows. WVIC doesn't
-      publish inflow, so it's estimated from the daily change in
-      the lake's storage volume plus what was released. It covers everything
-      that adds or removes water &mdash; upstream dams, tributaries, rain and
-      evaporation. Treat as directional guidance, not a precise measurement.
-    </p>
-  </section>
+      <p class="balance-caveat">
+        These are averages for the period, not current flows. WVIC doesn't
+        publish inflow, so it's estimated from the daily change in
+        the lake's storage volume plus what was released. It covers everything
+        that adds or removes water &mdash; upstream dams, tributaries, rain and
+        evaporation. Treat as directional guidance, not a precise measurement.
+      </p>
+    </details>
 
+    <details class="chart-panel data-row" open>
+      <summary>
+        <h2>Gate Flow</h2>
+        <span class="row-fact" id="fact-flow"></span>
+      </summary>
+      <div class="chart-frame">
+        <canvas id="chart-flow" height="220"></canvas>
+      </div>
+    </details>
 
-  <section class="chart-panel" aria-label="Gate flow over time">
-    <div class="panel-heading">
-      <h2>Gate Flow <span class="panel-period" id="value-flow"></span></h2>
-    </div>
-    <div class="chart-frame">
-      <canvas id="chart-flow" height="220"></canvas>
-    </div>
-  </section>
+    <details class="table-panel data-row" open>
+      <summary>
+        <h2>Recent Readings</h2>
+        <span class="row-fact" id="fact-readings"></span>
+      </summary>
+      <div class="table-scroll">
+        <table id="readings-table">
+          <thead>
+            <tr>
+              <th>Date &amp; Time (CT)</th>
+              <th>Head Level</th>
+              <th>Gate Flow</th>
+              <th>Below Full</th>
+            </tr>
+          </thead>
+          <tbody id="readings-tbody">
+            <tr><td colspan="4" class="empty-row">Loading&hellip;</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
 
-  <section class="table-panel" aria-label="Recent readings table">
-    <div class="panel-heading">
-      <h2>Recent Readings</h2>
-    </div>
-    <div class="table-scroll">
-      <table id="readings-table">
-        <thead>
-          <tr>
-            <th>Date &amp; Time (CT)</th>
-            <th>Head Level</th>
-            <th>Gate Flow</th>
-            <th>Below Full</th>
-          </tr>
-        </thead>
-        <tbody id="readings-tbody">
-          <tr><td colspan="4" class="empty-row">Loading&hellip;</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+    <details class="table-panel data-row phone-only" open>
+      <summary><h2>About These Numbers</h2></summary>
+      <ReservoirNote />
+    </details>
+  </div>
+
+  <script is:inline>
+    // Rows start closed on phones. Inline so they never flash open.
+    if (matchMedia("(max-width: 640px)").matches) {
+      document.querySelectorAll(".data-row").forEach((row) => { row.open = false; });
+    }
+  </script>
 
 </main>
 

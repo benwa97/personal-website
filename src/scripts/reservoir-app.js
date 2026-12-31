@@ -370,6 +370,13 @@ function renderLevelAlert(key) {
   }
 }
 
+// e.g. "up 0.10 ft in 7 days"
+function describeChange(deltaFt, period) {
+  const change = fmt2(Math.abs(deltaFt));
+  if (change === "0.00") return `no change in ${period}`;
+  return `${deltaFt > 0 ? "up" : "down"} ${change} ft in ${period}`;
+}
+
 const fmtDay = (d) => d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const fmtFeet = (n) => `${fmt2(Math.abs(n))} ft`;
 // Levels are plotted as negative feet so up means fuller, but labeled as
@@ -383,6 +390,7 @@ function renderSummary(key) {
   const { latest, level, isStale, trend, prediction } = summary || {};
 
   setText("now-label", isStale ? "Last known level" : "Water level now");
+  setText("now-time", latest ? ` \u00b7 ${fmtDateTime(latest.datetime)}` : "");
   setText("now-value", summary ? fmtFeet(level) : "\u2014");
   setText("now-detail", summary ? relativeToFull(level) : "No readings yet");
 
@@ -392,33 +400,55 @@ function renderSummary(key) {
     const { arrow, label } = TREND_META[trend.trend];
     trendEl.classList.add(trend.trend);
     setText("trend-value", `${arrow} ${label}`);
-    const change = fmt2(Math.abs(trend.deltaHead));
-    setText(
-      "trend-detail",
-      change === "0.00"
-        ? "no change in the past 7 days"
-        : `${trend.deltaHead > 0 ? "up" : "down"} ${change} ft in the past 7 days`
-    );
+    setText("trend-detail", describeChange(trend.deltaHead, "7 days"));
   } else {
     setText("trend-value", "\u2014");
-    setText("trend-detail", isStale ? "Waiting for new readings" : "Needs 7 days of readings");
+    setText("trend-detail", isStale ? "Waiting for data" : "Needs 7 days of data");
   }
 
   document.getElementById("prediction-value").classList.toggle("is-over", Boolean(prediction && prediction.level > 0));
-  setText("prediction-label", prediction ? `By ${fmtDay(prediction.date)}, if this continues` : "If this continues");
+  // The calendar date is hidden on phones, where the weekday is enough.
+  setText("prediction-day", prediction ? `By ${prediction.date.toLocaleString(undefined, { weekday: "short" })}` : "");
+  setText(
+    "prediction-date",
+    prediction ? `, ${prediction.date.toLocaleString(undefined, { month: "short", day: "numeric" })}` : ""
+  );
+  setText("prediction-label", prediction ? ", if this continues" : "If this continues");
   setText("prediction-value", prediction ? fmtFeet(prediction.level) : "\u2014");
   setText(
     "prediction-detail",
     prediction
-      ? `${relativeToFull(prediction.level)}, give or take ${PREDICTION_MARGIN_FT} ft`
-      : "Not enough data to predict"
+      ? `${relativeToFull(prediction.level)}, \u00b1${PREDICTION_MARGIN_FT} ft`
+      : "Not enough data"
   );
-  setText(
-    "full-level",
-    latest && latest.head_level !== null ? ` (${fmt2(latest.head_level + latest.feet_below_maximum)} ft above sea level)` : ""
-  );
+  const fullLevel =
+    latest && latest.head_level !== null ? ` (${fmt2(latest.head_level + latest.feet_below_maximum)} ft above sea level)` : "";
+  document.querySelectorAll(".full-level").forEach((el) => { el.textContent = fullLevel; });
 
   renderSummaryChart(key, summary);
+}
+
+// The one-line answer beside each supporting section's title, so it's
+// useful even when collapsed.
+function renderRowFacts(key) {
+  const setText = (id, text) => { document.getElementById(id).textContent = text; };
+  const rows = state.data[key] || [];
+  const latest = rows[rows.length - 1];
+  const balance = computeFlowBalance(key);
+
+  setText("fact-level", state.range === "all" ? "All data" : `${state.range}-day chart`);
+  setText("fact-flow", latest && latest.gate_flow !== null ? `${fmt0(latest.gate_flow)} cfs` : "");
+  setText("fact-readings", latest ? "Last 24 hours" : "");
+
+  let balanceFact = "";
+  if (balance) {
+    if (balance.trend === "steady") balanceFact = "About even";
+    else {
+      const amount = balance.pctDiff === null ? "More" : `${fmt0(Math.abs(balance.pctDiff))}% more`;
+      balanceFact = `${amount} ${balance.trend === "rising" ? "in" : "out"}`;
+    }
+  }
+  setText("fact-balance", balanceFact);
 }
 
 function renderSummaryChart(key, summary) {
@@ -521,7 +551,6 @@ function renderGauges(key) {
 
   renderSummary(key);
   renderLevelAlert(key);
-  document.getElementById("value-flow").textContent = latest && latest.gate_flow !== null ? `Latest: ${fmt0(latest.gate_flow)} cfs` : "";
 
   // "As of" = the most recent hour WVIC itself has published.
   document.getElementById("as-of-time").textContent = latest ? fmtDateTime(latest.datetime) : "\u2014";
@@ -620,7 +649,7 @@ let netFlowChart = null;
 
 function renderNetFlowSparkline(key) {
   const canvas = document.getElementById("chart-netflow");
-  if (!canvas) return;
+  if (!canvas || !canvas.closest("details").open) return; // drawn when its row opens
 
   if (netFlowChart) {
     netFlowChart.destroy();
@@ -738,12 +767,18 @@ function renderCharts(key) {
 
   if (levelChart) levelChart.destroy();
   if (flowChart) flowChart.destroy();
+  levelChart = null;
+  flowChart = null;
+
+  // A chart can't size itself inside a closed row, so each is drawn when
+  // its row opens (see wireRows).
+  const isOpen = (ctx) => ctx.canvas.closest("details").open;
 
   const gridColor = "rgba(22,50,58,0.08)";
   const tickColor = "#4C625F";
   const fontFamily = "'IBM Plex Mono', monospace";
 
-  levelChart = new Chart(levelCtx, {
+  if (isOpen(levelCtx)) levelChart = new Chart(levelCtx, {
     type: "line",
     data: {
       labels,
@@ -827,7 +862,7 @@ function renderCharts(key) {
     },
   });
 
-  flowChart = new Chart(flowCtx, {
+  if (isOpen(flowCtx)) flowChart = new Chart(flowCtx, {
     type: "line",
     data: {
       labels,
@@ -871,6 +906,7 @@ function renderCharts(key) {
 
 function renderAll() {
   renderGauges(state.activeDam);
+  renderRowFacts(state.activeDam);
   renderFlowBalance(state.activeDam);
   renderCharts(state.activeDam);
   renderTable(state.activeDam);
@@ -891,6 +927,16 @@ function wireTabs() {
   });
 }
 
+function wireRows() {
+  document.querySelectorAll(".data-row").forEach((row) => {
+    row.addEventListener("toggle", () => {
+      if (!row.open || !row.querySelector("canvas")) return;
+      renderCharts(state.activeDam);
+      renderNetFlowSparkline(state.activeDam);
+    });
+  });
+}
+
 function wirePhoneLayout() {
   phoneLayout.addEventListener("change", () => renderCharts(state.activeDam));
 }
@@ -901,6 +947,7 @@ function wireRangeToggle() {
       document.querySelectorAll(".range-btn").forEach((b) => b.classList.remove("is-active"));
       btn.classList.add("is-active");
       state.range = btn.dataset.range;
+      renderRowFacts(state.activeDam);
       renderCharts(state.activeDam);
       renderTable(state.activeDam);
     });
@@ -921,6 +968,7 @@ async function init() {
   wireTabs();
   wireRangeToggle();
   wirePhoneLayout();
+  wireRows();
   try {
     await loadAll();
     renderAll();
