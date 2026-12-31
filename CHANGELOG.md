@@ -7,6 +7,8 @@ first. Covers the page (this repo) and the data collector
 ## 2026-12-31
 
 ### Added
+- Big-number display of Rice at `/reservoir/display/`, for a tablet left running
+  on a shelf.
 - Link preview card for when the page is shared by text or on social media.
 - Logo in the phone header.
 

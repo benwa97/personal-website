@@ -1,0 +1,78 @@
+/* Big-number lake display. Everything is sized from the screen so it fills
+   any tablet and never scrolls. --u is 1% of the limiting dimension of a
+   16:10 landscape screen; portrait resets it below. */
+
+:root {
+  --u: min(1vw, 1.6vh);
+  --bg: #0B1A1F;
+  --text: #F4F7F2;
+  --soft: #A9BDBC;
+  --line: #2B4248;
+  --rising: #8FD694;
+  --falling: #F2B36B;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+#display {
+  height: 100%;
+  padding: calc(4 * var(--u)) calc(5 * var(--u));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 2s;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: calc(3 * var(--u));
+}
+h1 { font-size: calc(3.6 * var(--u)); font-weight: 600; }
+#as-of { font-size: calc(2.4 * var(--u)); color: var(--soft); }
+.is-stale #as-of { color: var(--falling); }
+
+.level { display: flex; align-items: flex-end; gap: calc(2.5 * var(--u)); }
+#level-value { font-size: calc(24 * var(--u)); font-weight: 700; line-height: 0.8; letter-spacing: -0.03em; }
+#level-unit { font-size: calc(5 * var(--u)); font-weight: 600; line-height: 1.05; white-space: pre-line; }
+.is-stale #level-value { color: var(--soft); }
+
+.outlook { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: calc(2.5 * var(--u)); }
+#trend { font-size: calc(6 * var(--u)); font-weight: 700; }
+#trend.rising { color: var(--rising); }
+#trend.falling { color: var(--falling); }
+#trend-detail { font-size: calc(3.6 * var(--u)); }
+#prediction { flex-basis: 100%; font-size: calc(3.2 * var(--u)); color: var(--soft); }
+
+#conditions {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(3 * var(--u));
+  padding-top: calc(2.5 * var(--u));
+  border-top: 1px solid var(--line);
+}
+#conditions:empty { display: none; }
+#conditions div { display: flex; flex-direction: column-reverse; }
+#conditions dt { font-size: calc(2.4 * var(--u)); color: var(--soft); }
+#conditions dd { font-size: calc(5 * var(--u)); font-weight: 600; white-space: nowrap; }
+
+@media (orientation: portrait) {
+  :root { --u: min(1.45vw, 0.85vh); }
+  .level { flex-direction: column; align-items: flex-start; gap: calc(3 * var(--u)); }
+  #level-unit { white-space: normal; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #display { transition: none; }
+}

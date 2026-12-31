@@ -1,0 +1,71 @@
+---
+// src/pages/reservoir/display.astro
+//
+// Rice at a glance in very large type, for a tablet left running on a
+// shelf. Not linked from anywhere, and kept out of search results and the
+// sitemap (see astro.config.mjs). Logic is in src/scripts/reservoir-display.js.
+
+import "../../styles/reservoir-display.css";
+
+const title = "Rice Lake Level";
+const description = "Current water level, trend and conditions on Rice Reservoir, near Tomahawk, WI.";
+const pageURL = new URL("/reservoir/display/", Astro.site);
+// Shared with reservoir.astro; see the note there about replacing it.
+const previewImage = new URL("/reservoir/link-preview.png", Astro.site);
+---
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1A1F">
+  <meta name="robots" content="noindex">
+  <!-- Opens without browser bars when added to a home screen -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <title>{title}</title>
+  <meta name="description" content={description}>
+
+  <!-- Link preview, for when the page is shared -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content={pageURL}>
+  <meta property="og:title" content={title}>
+  <meta property="og:description" content={description}>
+  <meta property="og:image" content={previewImage}>
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Reservoir Gauge: Rice and Willow water levels and conditions, Tomahawk, WI">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" href="/reservoir/favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/svg+xml" href="/reservoir/favicon.svg">
+  <link rel="apple-touch-icon" href="/reservoir/apple-touch-icon.png">
+</head>
+<body>
+  <main id="display">
+    <header>
+      <h1>Rice Reservoir</h1>
+      <p id="as-of">Loading&hellip;</p>
+    </header>
+
+    <section class="level" aria-label="Water level">
+      <p id="level-value">&mdash;</p>
+      <p id="level-unit"></p>
+    </section>
+
+    <section class="outlook" aria-label="Trend">
+      <p id="trend"></p>
+      <p id="trend-detail"></p>
+      <p id="prediction"></p>
+    </section>
+
+    <dl id="conditions"></dl>
+  </main>
+
+  <script>
+    import "../../scripts/reservoir-display.js";
+  </script>
+</body>
+</html>

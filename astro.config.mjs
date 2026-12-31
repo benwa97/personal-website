@@ -8,5 +8,5 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
 	site: 'https://benwa.dev',
 	output: 'static',
-	integrations: [mdx(), sitemap()],
+	integrations: [mdx(), sitemap({ filter: (page) => !page.endsWith('/reservoir/display/') })],
 });

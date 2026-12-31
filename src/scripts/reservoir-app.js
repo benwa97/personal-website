@@ -13,6 +13,41 @@
 
 import Chart from "chart.js/auto";
 import "chartjs-adapter-date-fns";
+import {
+  HOUR_MS,
+  DAY_MS,
+  toNumber,
+  parseSiteDay,
+  toCentral,
+  centralNow,
+  fetchReservoirData,
+  loadWeather,
+  loadSnow,
+  loadDam,
+  fmt2,
+  fmtDateTime,
+  TREND_HOURS,
+  PREDICTION_HOURS,
+  PREDICTION_MARGIN_FT,
+  LEVEL_ALERT_DROP_FT,
+  TREND_META,
+  computeTrend,
+  computeSummary,
+  closestRowTo,
+  describeChange,
+  fmtFeet,
+  relativeToFull,
+  isWinter,
+  isSummer,
+  calendarDaysBetween,
+  isWeatherStale,
+  SNOW_DAYS,
+  computeSnow,
+  COLD_WATER_F,
+  estimateWaterTemp,
+  waterTrend,
+  computeWaterTemp,
+} from "./reservoir-data.js";
 
 const SOURCES = {
   rice: { label: "Rice Reservoir", color: "#2C6E7F" },
@@ -20,8 +55,6 @@ const SOURCES = {
 };
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000; // re-check the API every 5 minutes
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const SYNC_STALE_AFTER_MS = 60 * 60 * 1000; // flag as stale if we haven't synced with WVIC in 60min (3 missed 20-min cycles)
 
 const state = {
@@ -41,68 +74,6 @@ let riverChart = null;
 let levelChart = null;
 let flowChart = null;
 
-function toNumber(v) {
-  if (v === undefined || v === null || v === "") return null;
-  const n = parseFloat(String(v).replace(/,/g, ""));
-  return Number.isNaN(n) ? null : n;
-}
-
-// Every time on this page is shown in Central time (where the dams are),
-// regardless of the visitor's own timezone.
-//
-// Source datetimes look like "07/24/2026 20:00" -- Central wall-clock time,
-// no TZ. They're parsed into Dates whose *local* fields hold that Central
-// time, so formatting and chart axes show Central without conversion. That
-// means they aren't true instants: compare them with centralNow(), never
-// with Date.now().
-function parseSiteDatetime(s) {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/.exec(s || "");
-  if (!m) return null;
-  const [, mo, d, y, h, mi] = m;
-  return new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi));
-}
-
-// Daily records are keyed by plain dates like "2026-12-30".
-function parseSiteDay(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
-}
-
-const CENTRAL_FORMAT = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/Chicago",
-  year: "numeric", month: "2-digit", day: "2-digit",
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-
-// Converts a true instant to the same Central wall-clock form as the readings.
-function toCentral(instant) {
-  const p = {};
-  for (const { type, value } of CENTRAL_FORMAT.formatToParts(instant)) p[type] = value;
-  return parseSiteDatetime(`${p.month}/${p.day}/${p.year} ${p.hour}:${p.minute}`);
-}
-
-const centralNow = () => toCentral(new Date()).getTime();
-
-// ---------------------------------------------------------------
-// Data loading
-// ---------------------------------------------------------------
-
-async function fetchReservoirData(key) {
-  let res = await fetch(`/api/reservoir?dam=${key}`, { cache: "no-store" });
-
-  // The real endpoint is a Cloudflare Pages Function (functions/api/reservoir.js),
-  // which `astro dev` doesn't serve -- fall back to local fixtures so the page is
-  // visible while developing. import.meta.env.DEV is statically replaced with
-  // `false` in production builds, so this whole branch is dead-code-eliminated
-  // and never ships.
-  if (import.meta.env.DEV && !res.ok) {
-    res = await fetch(`/reservoir/mock/${key}.json`, { cache: "no-store" });
-  }
-
-  if (!res.ok) throw new Error(`Could not load data for ${key} (${res.status})`);
-  return res.json();
-}
-
 async function loadRiver() {
   const raw = await fetchReservoirData("merrill");
   return (raw.daily || [])
@@ -115,63 +86,6 @@ async function loadRiver() {
     }))
     .filter((r) => r.date !== null)
     .sort((a, b) => a.date - b.date);
-}
-
-const FORECAST_USABLE_MS = DAY_MS; // don't show a forecast older than this
-
-async function loadWeather() {
-  const raw = await fetchReservoirData("weather");
-  const parse = (rows) =>
-    (rows || [])
-      .map((r) => ({
-        date: parseSiteDay(r.date),
-        temp: toNumber(r.avg_temp_f),
-        wind: toNumber(r.wind_max_mph),
-        gust: toNumber(r.wind_gust_mph),
-        windFrom: toNumber(r.wind_from_deg),
-      }))
-      .filter((r) => r.date !== null && r.temp !== null)
-      .sort((a, b) => a.date - b.date);
-  const isFresh = Date.now() - Date.parse(raw.last_synced) < FORECAST_USABLE_MS;
-  return { weather: parse(raw.daily), forecast: isFresh ? parse(raw.forecast) : [] };
-}
-
-async function loadSnow() {
-  const raw = await fetchReservoirData("snow");
-  return (raw.daily || [])
-    .map((r) => ({ date: parseSiteDay(r.date), snowfall: toNumber(r.snowfall_in), depth: toNumber(r.depth_in) }))
-    .filter((r) => r.date !== null)
-    .sort((a, b) => a.date - b.date);
-}
-
-async function loadDam(key) {
-  const raw = await fetchReservoirData(key);
-
-  const rows = (raw.readings || [])
-    .map((r) => ({
-      datetime: parseSiteDatetime(r.datetime),
-      head_level: toNumber(r.head_level),
-      gate_flow: toNumber(r.gate_flow),
-      feet_below_maximum: toNumber(r.feet_below_maximum),
-      last_updated: r.last_updated || "",
-    }))
-    .filter((r) => r.datetime !== null)
-    .sort((a, b) => a.datetime - b.datetime);
-
-  addTrendLevels(rows);
-
-  const daily = (raw.daily || [])
-    .map((r) => ({
-      date: parseSiteDay(r.date),
-      storage: toNumber(r.storage_mcf),
-      outflow: toNumber(r.outflow_cfs),
-    }))
-    .filter((r) => r.date !== null)
-    .sort((a, b) => a.date - b.date);
-
-  const lastSynced = raw.last_synced ? new Date(raw.last_synced) : null;
-
-  return { rows, daily, lastSynced };
 }
 
 async function loadAll() {
@@ -214,17 +128,7 @@ async function loadAll() {
 // Formatting helpers
 // ---------------------------------------------------------------
 
-const fmt2 = (n) => (n === null || n === undefined ? "\u2014" : n.toFixed(2));
 const fmt0 = (n) => (n === null || n === undefined ? "\u2014" : Math.round(n).toString());
-
-// Expects a Central wall-clock Date (a reading's datetime, or toCentral(...)).
-function fmtDateTime(d) {
-  if (!d) return "\u2014";
-  const text = d.toLocaleString(undefined, {
-    month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-  });
-  return `${text} CT`;
-}
 
 function fmtTableDate(d) {
   if (!d) return "\u2014";
@@ -246,119 +150,6 @@ function filteredRows(key) {
 }
 
 // ---------------------------------------------------------------
-// Trend and prediction
-//
-// The page gives one trend (the past 7 days) and one prediction (that
-// trend continued for 3 more days). Backtesting on Nov-Dec 2026 readings
-// showed the 7-day trend predicting better than a 24h or 3d one, and
-// errors more than doubling between 3 and 7 days out.
-// ---------------------------------------------------------------
-
-const TREND_HOURS = 7 * 24;
-const PREDICTION_HOURS = 3 * 24;
-// About 80% of backtested 3-day predictions landed within this. Recheck it
-// against the backtest logged to the console, especially after spring runoff.
-const PREDICTION_MARGIN_FT = 0.15;
-
-const LEVEL_DEADBAND_FT = 0.05; // ignore changes smaller than this as "steady"
-const LEVEL_ALERT_DROP_FT = 0.14; // ~1ft/week pace sustained over 24h
-const REFERENCE_TOLERANCE_MS = 12 * HOUR_MS; // how far off the window's start a reading may be
-const READINGS_STALE_AFTER_MS = DAY_MS; // too old to call "now" or predict from
-
-// Sensor adjustments. WVIC occasionally recalibrates a level sensor, which
-// makes the readings step by a tenth of a foot or more at once and stay there
-// (both dams did on 12/07/2026). That isn't water moving, so trends are worked
-// out from `trend_level`: head_level with everything before a step shifted to
-// match the readings after it. Tables and history show the raw readings.
-const SENSOR_STEP_FT = 0.08; // far more than these lakes really move in an hour
-const SENSOR_STEP_MAX_HOURS = 2; // a longer run of jumps is treated as real
-const SENSOR_STEP_COMPARE = 6; // readings either side used to confirm it stuck
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-function addTrendLevels(rows) {
-  const valid = rows.filter((r) => r.head_level !== null);
-  const isJump = (i) =>
-    i > 0 &&
-    i < valid.length &&
-    valid[i].datetime - valid[i - 1].datetime <= 1.5 * HOUR_MS &&
-    Math.abs(valid[i].head_level - valid[i - 1].head_level) >= SENSOR_STEP_FT - 1e-9;
-
-  const stepAt = new Map(); // index of the first reading after a step -> its size
-  for (let i = 1; i < valid.length; i++) {
-    if (!isJump(i)) continue;
-    const first = i;
-    while (isJump(i + 1)) i++;
-    if (i - first + 1 > SENSOR_STEP_MAX_HOURS) continue;
-
-    const before = valid.slice(Math.max(0, first - SENSOR_STEP_COMPARE), first).map((r) => r.head_level);
-    const after = valid.slice(i, i + SENSOR_STEP_COMPARE).map((r) => r.head_level);
-    if (before.length < 3 || after.length < 3) continue;
-    const step = median(after) - median(before);
-    if (Math.abs(step) >= SENSOR_STEP_FT) stepAt.set(i, step); // otherwise just a brief spike
-  }
-
-  let shift = 0;
-  for (let i = valid.length - 1; i >= 0; i--) {
-    valid[i].trend_level = valid[i].head_level + shift;
-    shift += stepAt.get(i) || 0;
-  }
-}
-
-const TREND_META = {
-  rising: { arrow: "\u25b2", label: "Rising" },
-  falling: { arrow: "\u25bc", label: "Falling" },
-  steady: { arrow: "\u25cf", label: "Steady" },
-};
-
-// How the level moved over the `windowHours` before a reading, or null if
-// there's no reading close enough to the start of that window.
-// Pass field "head_level" to use raw readings.
-function computeTrend(rows, windowHours, asOfIndex = rows.length - 1, field = "trend_level") {
-  const latest = rows[asOfIndex];
-  if (!latest || latest.head_level === null || latest.feet_below_maximum === null) return null;
-
-  const startMs = latest.datetime.getTime() - windowHours * HOUR_MS;
-  const reference = closestRowTo(rows, startMs);
-  if (
-    reference.head_level === null ||
-    Math.abs(reference.datetime.getTime() - startMs) > REFERENCE_TOLERANCE_MS
-  ) {
-    return null;
-  }
-
-  const hours = (latest.datetime.getTime() - reference.datetime.getTime()) / HOUR_MS;
-  if (hours <= 0) return null;
-  const deltaHead = latest[field] - reference[field];
-
-  let trend = "steady";
-  if (Math.abs(deltaHead) >= LEVEL_DEADBAND_FT) trend = deltaHead > 0 ? "rising" : "falling";
-
-  return { trend, deltaHead, ftPerHour: deltaHead / hours };
-}
-
-// Everything the summary shows, or null with no usable latest reading.
-// `level` is relative to full: negative = below, as plotted on the charts.
-function computeSummary(key) {
-  const rows = state.data[key] || [];
-  const latest = rows[rows.length - 1];
-  if (!latest || latest.feet_below_maximum === null) return null;
-
-  const level = -latest.feet_below_maximum;
-  const isStale = centralNow() - latest.datetime.getTime() > READINGS_STALE_AFTER_MS;
-  const trend = isStale ? null : computeTrend(rows, TREND_HOURS);
-  const prediction = trend && {
-    date: new Date(latest.datetime.getTime() + PREDICTION_HOURS * HOUR_MS),
-    level: level + trend.ftPerHour * PREDICTION_HOURS,
-  };
-  return { latest, level, isStale, trend, prediction };
-}
-
-// ---------------------------------------------------------------
 // Backtesting -- the prediction is a pure function of history up to a
 // point in time, so for every past reading we recompute what we would
 // have predicted then and compare it with what actually happened. Logged
@@ -366,20 +157,6 @@ function computeSummary(key) {
 // ---------------------------------------------------------------
 
 const BACKTEST_MATCH_TOLERANCE_MS = 90 * 60 * 1000; // accept an actual reading up to 90min off the exact horizon
-
-// Binary search for the reading closest to `targetMs` (rows sorted ascending).
-function closestRowTo(rows, targetMs) {
-  let lo = 0, hi = rows.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (rows[mid].datetime.getTime() < targetMs) lo = mid + 1;
-    else hi = mid;
-  }
-  if (lo > 0 && Math.abs(rows[lo - 1].datetime.getTime() - targetMs) < Math.abs(rows[lo].datetime.getTime() - targetMs)) {
-    return rows[lo - 1];
-  }
-  return rows[lo];
-}
 
 function backtestPrediction(rows, horizonHours) {
   const lastMs = rows[rows.length - 1].datetime.getTime();
@@ -440,23 +217,13 @@ function renderLevelAlert(key) {
   }
 }
 
-// e.g. "up 0.10 ft in 7 days"
-function describeChange(deltaFt, period) {
-  const change = fmt2(Math.abs(deltaFt));
-  if (change === "0.00") return `no change in ${period}`;
-  return `${deltaFt > 0 ? "up" : "down"} ${change} ft in ${period}`;
-}
-
 const fmtDay = (d) => d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric" });
-const fmtFeet = (n) => `${fmt2(Math.abs(n))} ft`;
 // Levels are plotted as negative feet so up means fuller, but labeled as
 // plain feet below full ("+" if above).
 const fmtAxisFeet = (v) => (v > 0 ? `+${v.toFixed(2)}` : Math.abs(v).toFixed(2));
-const relativeToFull = (level) => (level > 0 ? "above full" : "below full");
-
 function renderSummary(key) {
   const setText = (id, text) => { document.getElementById(id).textContent = text; };
-  const summary = computeSummary(key);
+  const summary = computeSummary(state.data[key] || []);
   const { latest, level, isStale, trend, prediction } = summary || {};
 
   setText("now-label", isStale ? "Last known level" : "Water level now");
@@ -1108,9 +875,6 @@ function renderRiverChart(rows) {
 // and each section only when it has a row to show.
 // ---------------------------------------------------------------
 
-const isWinter = (now) => now.getMonth() >= 10 || now.getMonth() <= 3; // Nov-Apr
-const isSummer = (now) => !isWinter(now); // May-Oct
-
 function renderConditions() {
   const now = new Date(centralNow());
   const sections = {
@@ -1122,9 +886,6 @@ function renderConditions() {
     document.getElementById(sectionId).hidden = !Object.values(rows).some(Boolean);
   }
 }
-
-const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const calendarDaysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY_MS);
 
 // The forecast for today and the 6 days after, or null if any are missing.
 function weekAhead(forecast, now) {
@@ -1141,10 +902,6 @@ const FREEZING_F = 32;
 const ICE_TREND_DAYS = 7;
 // Within this many degrees of freezing, ice neither builds nor melts much.
 const ICE_TREND_MARGIN_F = 3;
-const WEATHER_STALE_AFTER_DAYS = 3;
-
-const isWeatherStale = (latest, now) => now - latest.date > (WEATHER_STALE_AFTER_DAYS + 1) * DAY_MS;
-
 function iceWeather(week) {
   const avgTemp = week.reduce((sum, r) => sum + r.temp, 0) / week.length;
   let trend = "holding";
@@ -1196,25 +953,6 @@ function renderIce(now) {
 // Recent snow -- measured, so days the observer missed are really missing
 // ---------------------------------------------------------------
 
-const SNOW_DAYS = 7;
-const SNOW_MIN_REPORTS = 5;
-const SNOW_STALE_AFTER_DAYS = 3;
-
-// Null outside November-April, or without enough recent reports.
-function computeSnow(rows, now) {
-  const reports = rows.filter((r) => r.snowfall !== null);
-  const latest = reports[reports.length - 1];
-  if (!isWinter(now) || !latest || calendarDaysBetween(latest.date, now) > SNOW_STALE_AFTER_DAYS) return null;
-  const week = reports.filter((r) => calendarDaysBetween(r.date, latest.date) < SNOW_DAYS);
-  if (week.length < SNOW_MIN_REPORTS) return null;
-  return {
-    total: week.reduce((sum, r) => sum + r.snowfall, 0),
-    isComplete: week.length === SNOW_DAYS,
-    depth: latest.depth,
-    latest,
-  };
-}
-
 function renderSnow(now) {
   const snow = computeSnow(state.snow, now);
   if (!snow) return false;
@@ -1229,60 +967,8 @@ function renderSnow(now) {
 }
 
 // ---------------------------------------------------------------
-// Water temperature -- surface estimate from recent air temperatures.
-//
-// Fitted to USGS daily readings from Lake Clara near Tomahawk (1982-86) and
-// Little Rock Lake near Woodruff (1984-86), May-October. On years left out
-// of the fit it was within 4 F on 86% of days. Trout Lake, large and deep,
-// ran about 3 F colder than this. Rice and Willow themselves have never been
-// checked: compare with real readings and adjust when there are some.
+// Water temperature -- the estimate itself is in reservoir-data.js
 // ---------------------------------------------------------------
-
-const WATER_TEMP_OFFSET_F = -1.66;
-const WATER_TEMP_SLOPE = 1.14;
-const WATER_TEMP_SMOOTHING_DAYS = 7; // recent days count most
-const WATER_TEMP_WINDOW_DAYS = 21;
-const WATER_TEMP_MIN_DAYS = 18; // allows for a few missing days
-const WATER_TEMP_MARGIN_F = 4;
-const WATER_TEMP_TREND_F = 2; // change over a week that counts as a trend
-const COLD_WATER_F = 60;
-
-function estimateWaterTemp(weather, endDate) {
-  let sum = 0;
-  let weights = 0;
-  let count = 0;
-  for (const { date, temp } of weather) {
-    const age = Math.round((endDate - date) / DAY_MS);
-    if (age < 0 || age >= WATER_TEMP_WINDOW_DAYS) continue;
-    const weight = Math.exp(-age / WATER_TEMP_SMOOTHING_DAYS);
-    sum += weight * temp;
-    weights += weight;
-    count++;
-  }
-  if (count < WATER_TEMP_MIN_DAYS) return null;
-  return WATER_TEMP_OFFSET_F + WATER_TEMP_SLOPE * (sum / weights);
-}
-
-const waterTrend = (change) =>
-  change >= WATER_TEMP_TREND_F ? "warming" : change <= -WATER_TEMP_TREND_F ? "cooling" : null;
-
-// Null outside May-October, or without enough temperatures.
-function computeWaterTemp(weather, now) {
-  const latest = weather[weather.length - 1];
-  if (!isSummer(now) || !latest) return null;
-  const temp = estimateWaterTemp(weather, latest.date);
-  if (temp === null) return null;
-
-  const weekAgo = estimateWaterTemp(weather, new Date(latest.date.getTime() - 7 * DAY_MS));
-  const change = weekAgo === null ? 0 : temp - weekAgo;
-  return {
-    temp,
-    low: Math.max(32, Math.round(temp - WATER_TEMP_MARGIN_F)),
-    high: Math.round(temp + WATER_TEMP_MARGIN_F),
-    trend: waterTrend(change),
-    isStale: isWeatherStale(latest, now),
-  };
-}
 
 function describeWaterOutlook(water, week) {
   if (!week || water.isStale) return "";
