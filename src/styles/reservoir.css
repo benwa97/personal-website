@@ -581,7 +581,7 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
 ------------------------------------------------------------------- */
 
 @media (max-width: 640px) {
-  .wide-only, .tab-index, .brand-mark { display: none; }
+  .wide-only, .tab-index { display: none; }
   .phone-only { display: revert; }
 
   /* Header: title and location on the left, Rice/Willow switch on the right.
@@ -596,10 +596,13 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 12px;
+    gap: 8px;
     padding: 12px 16px;
   }
   .header-inner { display: contents; }
+  /* The logo file has blank edges; the negative margin lines the drawing up. */
+  .brand { gap: 5px; }
+  .brand-mark { width: 32px; height: 32px; margin-left: -3px; }
   .brand-text { display: flex; flex-direction: column-reverse; }
   .brand-text h1 { font-size: 20px; line-height: 1.2; white-space: nowrap; }
   .eyebrow { margin: 1px 0 0; font-size: 10.5px; }
@@ -666,6 +669,8 @@ tbody tr:hover { background: rgba(44, 110, 127, 0.05); }
 /* The smallest phones: same layout, slightly tighter. */
 @media (max-width: 359px) {
   .site-header { padding: 12px; }
+  .brand { gap: 4px; }
+  .brand-mark { width: 28px; height: 28px; margin-left: -2px; }
   .brand-text h1 { font-size: 18px; }
   .dam-tab { padding: 11px 10px; }
   .summary-panel { padding: 14px 14px 12px; }
