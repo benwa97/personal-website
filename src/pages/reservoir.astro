@@ -102,34 +102,31 @@ const today = new Date();
   </section>
 
 
-  <section class="balance-panel" id="flow-balance-panel" aria-label="Inflow and outflow balance">
+  <section class="balance-panel" id="flow-balance-panel" aria-label="Water balance over the past week">
     <div class="panel-heading">
-      <h2>Flow Balance</h2>
+      <h2>Water Balance <span class="panel-period" id="balance-period">Past 7 days</span></h2>
     </div>
 
     <div class="balance-hero">
       <div class="trend-icon" id="trend-icon">&mdash;</div>
       <div class="balance-hero-text">
-        <p class="balance-hero-label" id="trend-label">Loading&hellip;</p>
-        <p class="balance-hero-value"><span id="value-net-flow">&mdash;</span><span class="gauge-unit">cfs net</span></p>
-        <p class="balance-hero-label" id="balance-period"></p>
+        <p class="balance-hero-value" id="trend-label">Loading&hellip;</p>
+        <p class="balance-hero-label" id="balance-summary">&mdash;</p>
       </div>
     </div>
 
     <div class="flow-bars">
       <div class="flow-bar-row">
-        <span class="flow-bar-label">Inflow <span class="flow-bar-sublabel">(estimated)</span></span>
+        <span class="flow-bar-label">Avg inflow <span class="flow-bar-sublabel">(estimated)</span></span>
         <div class="flow-bar-track"><div class="flow-bar-fill inflow" id="bar-inflow"></div></div>
         <span class="flow-bar-value" id="value-inflow">&mdash;</span>
       </div>
       <div class="flow-bar-row">
-        <span class="flow-bar-label">Outflow</span>
+        <span class="flow-bar-label">Avg outflow</span>
         <div class="flow-bar-track"><div class="flow-bar-fill outflow" id="bar-outflow"></div></div>
         <span class="flow-bar-value" id="value-outflow-balance">&mdash;</span>
       </div>
     </div>
-
-    <p class="balance-summary" id="balance-summary">&mdash;</p>
 
     <div class="sparkline-block">
       <p class="sparkline-label">Net flow, last 30 days <span class="sparkline-hint">(weekly average; above the line = gaining, below = losing)</span></p>
@@ -139,7 +136,8 @@ const today = new Date();
     </div>
 
     <p class="balance-caveat">
-      WVIC doesn't publish inflow, so it's estimated from the daily change in
+      These are averages for the period, not current flows. WVIC doesn't
+      publish inflow, so it's estimated from the daily change in
       the lake's storage volume plus what was released. It covers everything
       that adds or removes water &mdash; upstream dams, tributaries, rain and
       evaporation. Treat as directional guidance, not a precise measurement.

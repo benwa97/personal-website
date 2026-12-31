@@ -139,7 +139,6 @@ async function loadAll() {
 // Formatting helpers
 // ---------------------------------------------------------------
 
-const fmt1 = (n) => (n === null || n === undefined ? "\u2014" : n.toFixed(1));
 const fmt2 = (n) => (n === null || n === undefined ? "\u2014" : n.toFixed(2));
 const fmt0 = (n) => (n === null || n === undefined ? "\u2014" : Math.round(n).toString());
 
@@ -600,59 +599,55 @@ function renderNetFlowSparkline(key) {
   });
 }
 
+const BALANCE_TRENDS = {
+  rising: { arrow: "\u25B2", label: "Gaining water" },
+  falling: { arrow: "\u25BC", label: "Losing water" },
+  steady: { arrow: "\u25CF", label: "Holding steady" },
+};
+
+// Deliberately worded as "how has the past week gone", with rounded
+// averages, so it can't be mistaken for a live reading like Gate Flow.
+function describeBalance({ trend, pctDiff }) {
+  if (trend === "steady") return "About as much water came in as went out";
+  const amount = pctDiff === null ? "More" : `About ${fmt0(Math.abs(pctDiff))}% more`;
+  return trend === "rising" ? `${amount} came in than went out` : `${amount} went out than came in`;
+}
+
+const fmtApproxCfs = (n) => `~${Math.round(n / 10) * 10} cfs`;
+
 function renderFlowBalance(key) {
   const fb = computeFlowBalance(key);
+  const setText = (id, text) => { document.getElementById(id).textContent = text; };
+  const setBar = (id, value, max) => {
+    document.getElementById(id).style.width = `${(Math.max(value, 0) / max) * 100}%`;
+  };
   const icon = document.getElementById("trend-icon");
-  const trendLabel = document.getElementById("trend-label");
   icon.classList.remove("rising", "falling", "steady");
 
-  if (!fb) {
+  if (fb) {
+    const { arrow, label } = BALANCE_TRENDS[fb.trend];
+    icon.classList.add(fb.trend);
+    icon.textContent = arrow;
+    setText("trend-label", label);
+    setText("balance-summary", describeBalance(fb));
+    const through = fb.date.toLocaleString(undefined, { month: "short", day: "numeric" });
+    setText("balance-period", `${fb.days} days through ${through}`);
+
+    const max = Math.max(fb.inflow, fb.outflow, 1);
+    setBar("bar-inflow", fb.inflow, max);
+    setBar("bar-outflow", fb.outflow, max);
+    setText("value-inflow", fmtApproxCfs(Math.max(fb.inflow, 0)));
+    setText("value-outflow-balance", fmtApproxCfs(fb.outflow));
+  } else {
     icon.textContent = "\u2014";
-    trendLabel.textContent = "Not enough data yet";
-    document.getElementById("value-net-flow").textContent = "\u2014";
-    document.getElementById("bar-inflow").style.width = "0%";
-    document.getElementById("bar-outflow").style.width = "0%";
-    document.getElementById("value-inflow").textContent = "\u2014";
-    document.getElementById("value-outflow-balance").textContent = "\u2014";
-    document.getElementById("balance-summary").textContent =
-      "Not enough data yet to compare inflow and outflow.";
-    document.getElementById("balance-period").textContent = "";
-    renderNetFlowSparkline(key);
-    return;
+    setText("trend-label", "Not enough data yet");
+    setText("balance-summary", "Needs a few days of daily records to compare");
+    setText("balance-period", "");
+    setBar("bar-inflow", 0, 1);
+    setBar("bar-outflow", 0, 1);
+    setText("value-inflow", "\u2014");
+    setText("value-outflow-balance", "\u2014");
   }
-
-  const maxVal = Math.max(fb.inflow, fb.outflow, 1);
-  document.getElementById("bar-inflow").style.width = `${(Math.max(fb.inflow, 0) / maxVal) * 100}%`;
-  document.getElementById("bar-outflow").style.width = `${(fb.outflow / maxVal) * 100}%`;
-  document.getElementById("value-inflow").textContent = `${fmt0(fb.inflow)} cfs`;
-  document.getElementById("value-outflow-balance").textContent = `${fmt0(fb.outflow)} cfs`;
-
-  const trendMeta = {
-    rising: { arrow: "\u25B2", label: "Gaining water" },
-    falling: { arrow: "\u25BC", label: "Losing water" },
-    steady: { arrow: "\u25CF", label: "Holding steady" },
-  }[fb.trend];
-  icon.classList.add(fb.trend);
-  icon.textContent = trendMeta.arrow;
-  trendLabel.textContent = trendMeta.label;
-
-  const netSign = fb.netFlow >= 0 ? "+" : "\u2212";
-  document.getElementById("value-net-flow").textContent = `${netSign}${fmt0(Math.abs(fb.netFlow))}`;
-
-  let pctText = "Inflow and outflow are about even";
-  if (fb.trend !== "steady") {
-    pctText = fb.netFlow > 0 ? "More water is coming in than going out" : "More water is going out than coming in";
-  }
-  if (fb.pctDiff !== null && fb.trend !== "steady") {
-    pctText =
-      fb.pctDiff > 0
-        ? `Outflow is ${fmt1(Math.abs(fb.pctDiff))}% higher than inflow`
-        : `Inflow is ${fmt1(Math.abs(fb.pctDiff))}% higher than outflow`;
-  }
-  document.getElementById("balance-summary").textContent = pctText;
-  document.getElementById("balance-period").textContent = `Average over the ${fb.days} days ending ${fb.date.toLocaleString(
-    undefined, { month: "short", day: "numeric" }
-  )}`;
 
   renderNetFlowSparkline(key);
 }

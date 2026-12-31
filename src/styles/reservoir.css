@@ -314,7 +314,7 @@ main {
 }
 
 /* ------------------------------------------------------------------
-   Flow Balance panel — inflow vs outflow, and which way the lake is
+   Water Balance panel — inflow vs outflow, and which way the lake is
    trending. Twin flow-bars read like a pair of instrument gauges
    sitting side by side; the trend badge is the single loudest color
    accent on the page, since it's the answer to the question that
@@ -372,7 +372,7 @@ main {
 }
 
 .balance-hero-label {
-  margin: 0 0 4px;
+  margin: 0;
   font-family: var(--font-mono);
   font-size: 12.5px;
   letter-spacing: 0.04em;
@@ -380,7 +380,7 @@ main {
 }
 
 .balance-hero-value {
-  margin: 0;
+  margin: 0 0 4px;
   font-family: var(--font-mono);
   font-weight: 500;
   font-size: clamp(24px, 4vw, 30px);
@@ -469,11 +469,13 @@ main {
   white-space: nowrap;
 }
 
-.balance-summary {
-  margin: 0 0 10px;
+.panel-period {
+  margin-left: 6px;
   font-family: var(--font-mono);
-  font-size: 13.5px;
-  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink-soft);
 }
 
 .balance-caveat {
